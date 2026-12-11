@@ -22,8 +22,8 @@ jobs:
         shell: pwsh
         run: |
           $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"; if (-not (Test-Path $mk)) { choco install nsis -y | Out-Null }
-          & $mk -WX -V2 -DNOMBRE=Falsotron -DID=falsotron -DVERSION=0.0.0 -DMODO=pf "-DORIGEN=$PWD\pf" "-DSALIDA=$PWD\pf.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
-          & $mk -WX -V2 -DNOMBRE=FalsotronPD -DID=falsotron -DVERSION=0.0.0 -DMODO=pd "-DORIGEN=$PWD\pd" "-DSALIDA=$PWD\pd.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
+          & $mk "-WX" "-V2" "-DNOMBRE=Falsotron" "-DID=falsotron" "-DVERSION=0.0.0" "-DMODO=pf" "-DORIGEN=$PWD\pf" "-DSALIDA=$PWD\pf.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
+          & $mk "-WX" "-V2" "-DNOMBRE=FalsotronPD" "-DID=falsotron" "-DVERSION=0.0.0" "-DMODO=pd" "-DORIGEN=$PWD\pd" "-DSALIDA=$PWD\pd.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
       - name: Instalar, comprobar y desinstalar
         shell: pwsh
         run: |

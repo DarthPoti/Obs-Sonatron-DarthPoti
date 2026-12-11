@@ -1,0 +1,190 @@
+# Sonatron by DarthPoti - compilacion y pruebas (fase 0, sin publicar)
+name: Fase 0
+
+on:
+  push:
+    branches: ['claude/**', main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OBS_TAG: 30.2.3
+  OBS_WIN: 33.0.1
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libobs-dev libglib2.0-dev libcurl4-openssl-dev xvfb dbus vlc-bin vlc-plugin-base ffmpeg
+      - name: Compilar
+        run: scripts/build-linux.sh
+      - name: OBS (texto freetype2 para la prueba)
+        run: |
+          mkdir -p deps && cd deps
+          apt-get download "obs-studio=$(dpkg-query -W -f='${Version}' libobs-dev)"
+          dpkg -x obs-studio_*.deb obs
+      - name: Pruebas (nucleo, MPRIS falso, VLC, OBS de verdad, consumo)
+        run: |
+          OBS_PLUGINS="$PWD/deps/obs/usr/lib/x86_64-linux-gnu/obs-plugins" \
+          OBS_DATA="$PWD/deps/obs/usr/share/obs/obs-plugins" tests/linux.sh salida-linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            build/linux/*.tar.gz
+            salida-linux/
+
+  windows-mingw:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 zip
+      - name: Codigo de OBS (cabeceras)
+        run: git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
+      - name: Compilar el plugin (MinGW)
+        run: OBS_LIBOBS=deps/obs-studio/libobs scripts/build-windows.sh
+      - name: Compilar las pruebas
+        run: |
+          mkdir -p pruebas-win
+          x86_64-w64-mingw32-gcc -O2 -std=gnu11 -D_WIN32_WINNT=0x0A00 -o pruebas-win/test_lector.exe \
+            tests/test_lector.c src/nucleo.c src/win/lector-smtc.c src/win/lector-ventanas.c -static -lpthread
+          x86_64-w64-mingw32-gcc -O2 -municode -o pruebas-win/vlc.exe tests/win/ventana_falsa.c
+          x86_64-w64-mingw32-gcc -O2 -municode -o pruebas-win/winamp.exe tests/win/ventana_falsa.c
+          # el lector SMTC busca su DLL junto a la del plugin: en la prueba, junto al .exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-mingw
+          path: |
+            build/windows/sonatron.dll
+            build/windows/*.zip
+            pruebas-win/
+
+  windows:
+    # Windows de verdad: compila sonatron-smtc.dll (MSVC, C++/WinRT), prueba
+    # SMTC con un reproductor que se anuncia como cualquier app, el plan B de
+    # ventanas y que todo carga con la obs.dll de OBS 33
+    needs: [windows-mingw]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compilar sonatron-smtc.dll y el reproductor de prueba (MSVC)
+        shell: cmd
+        run: scripts\build-smtc-windows.cmd
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-mingw
+          path: mingw
+      - name: SMTC con reproductor de prueba (canciones, portada y botones)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force salida-windows | Out-Null
+          Copy-Item build\smtc\sonatron-smtc.dll mingw\pruebas-win\
+          $r = Start-Process build\smtc\reproductor_smtc.exe -ArgumentList '4','40' -PassThru -NoNewWindow -RedirectStandardOutput salida-windows\reproductor.txt
+          Start-Sleep -Seconds 2
+          & mingw\pruebas-win\test_lector.exe 22 "Despechá|Bohemian Rhapsody|Tití Me Preguntó" "7:siguiente,10:pausa,13:pausa,16:anterior" *>&1 | Tee-Object salida-windows\smtc.txt
+          $code = $LASTEXITCODE
+          Start-Sleep -Seconds 1
+          Stop-Process -Id $r.Id -ErrorAction SilentlyContinue
+          Write-Host "--- el reproductor recibio:"
+          Get-Content salida-windows\reproductor.txt | Select-String "ORDEN|ERROR"
+          exit $code
+      - name: Plan B por titulo de ventana (VLC y Winamp falsos)
+        shell: pwsh
+        run: |
+          $v = Start-Process mingw\pruebas-win\vlc.exe -ArgumentList '"DarthPoti - Prueba ventana - Reproductor multimedia VLC"','"Equipo CodePoti - Segunda ventana - Reproductor multimedia VLC"','16' -PassThru -RedirectStandardOutput salida-windows\vlc-falso.txt
+          Start-Sleep -Seconds 1
+          $env:SN_VENTANAS = "1"; $env:SN_SIN_SISTEMA = "1"
+          & mingw\pruebas-win\test_lector.exe 12 "Prueba ventana|Segunda ventana" "4:pausa,5:siguiente" *>&1 | Tee-Object salida-windows\ventanas.txt
+          $code = $LASTEXITCODE
+          Start-Sleep -Seconds 1
+          Stop-Process -Id $v.Id -ErrorAction SilentlyContinue
+          Write-Host "--- la ventana recibio:"
+          Get-Content salida-windows\vlc-falso.txt
+          exit $code
+      - name: OBS Studio portable
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod "https://api.github.com/repos/obsproject/obs-studio/releases/tags/$env:OBS_WIN"
+          $a = $rel.assets | Where-Object { $_.name -like '*Windows-x64.zip' } | Select-Object -First 1
+          Write-Host "OBS: $($a.name)"
+          Invoke-WebRequest $a.browser_download_url -OutFile obs.zip
+          Expand-Archive obs.zip -DestinationPath obs
+      - name: Paquete final y carga con la obs.dll de OBS 33
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName -DestinationPath p
+          $pkg = (Get-ChildItem p | Select-Object -First 1).FullName
+          Copy-Item build\smtc\sonatron-smtc.dll "$pkg\sonatron\bin\64bit\"
+          $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
+          Copy-Item "$pkg\sonatron\bin\64bit\*" $bin
+          Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibraryExW(string f, System.IntPtr h, uint fl);'
+          foreach ($d in 'sonatron.dll','sonatron-smtc.dll') {
+            $h = [W.K]::LoadLibraryExW("$bin\$d", [IntPtr]::Zero, 0x00000008)
+            if ($h -eq [IntPtr]::Zero) { Write-Error "$d no carga: error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"; exit 1 }
+            Write-Host "$d carga con la obs.dll de OBS $env:OBS_WIN"
+          }
+          New-Item -ItemType Directory -Force final | Out-Null
+          Compress-Archive -Path $pkg -DestinationPath "final\$(Split-Path $pkg -Leaf).zip"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            final/*.zip
+            salida-windows/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Codigo de OBS (cabeceras)
+        run: git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
+      - name: Compilar
+        run: OBS_SRC=deps/obs-studio scripts/build-macos.sh
+      - name: Comprobar el paquete
+        run: |
+          B=build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin/Contents
+          lipo -info $B/MacOS/sonatron
+          lipo -info $B/Resources/sonatron-mr.dylib
+          codesign -v build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin
+          sw_vers
+      - name: Now Playing con reproductor de prueba (ayudante dentro de /usr/bin/perl)
+        continue-on-error: true
+        run: |
+          mkdir -p salida-macos
+          B=build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin/Contents/Resources
+          clang -O2 -fobjc-arc -framework Foundation -framework AppKit -framework AVFoundation -framework MediaPlayer \
+            tests/mac/reproductor_mac.m -o reproductor_mac
+          python3 - <<'PY'
+          import math, struct, wave
+          w = wave.open('tono.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
+          w.writeframes(b''.join(struct.pack('<h', int(3000*math.sin(2*math.pi*440*i/44100))) for i in range(44100*5)))
+          w.close()
+          PY
+          ./reproductor_mac tono.wav 4 40 > salida-macos/reproductor.txt 2>&1 &
+          sleep 3
+          echo "--- el ayudante solo (5 s):"
+          ( /usr/bin/perl $B/sonatron-mr.pl $B/sonatron-mr.dylib < <(sleep 5) | cut -c1-300 ) 2>&1 | tee salida-macos/ayudante.txt
+          clang -O2 -std=gnu11 -o test_lector tests/test_lector.c src/nucleo.c src/mac/lector-mac.c src/ventanas-vacio.c
+          SN_MR_SCRIPT=$PWD/$B/sonatron-mr.pl SN_MR_DYLIB=$PWD/$B/sonatron-mr.dylib \
+            ./test_lector 20 "Despechá|Bohemian Rhapsody" "8:siguiente,11:pausa,14:pausa" 2>&1 | tee salida-macos/now-playing.txt
+          echo "--- el reproductor recibio:"; grep -E "ORDEN|AVISO" salida-macos/reproductor.txt || true
+          grep -q "RESULTADO: OK" salida-macos/now-playing.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          path: |
+            build/macos/*.zip
+            salida-macos/

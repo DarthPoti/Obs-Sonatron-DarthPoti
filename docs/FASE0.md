@@ -78,3 +78,15 @@ Hecho desde cero. No lleva código de otros plugins (ni de Music Now Playing, ni
 ## Fase 1 (propuesta)
 
 Diseños gama Tron de la tarjeta (Patricia), panel acoplable «Música» con controles, lista de apps y filtros, aviso DMCA en el panel, historial con botón «copiar para la descripción del VOD», menú Herramientas › CodePoti › Sonatron, guía inicial con imágenes, instalador común (ProgramData), logo SONA + TRON azul, `!cancion` con TotalChatron, alta en CodePoti Suite y AppleScript como plan B en Mac.
+
+## Añadido 2026-12-11: Apple Music en Windows, Mac y Linux
+
+| Dónde | Cómo lo lee Sonatron | Probado |
+|---|---|---|
+| Windows, app **Apple Music** (Microsoft Store) | SMTC, como Spotify. Apple manda «Artista — Álbum» junto en el campo artista: Sonatron lo separa. | CI: reproductor que se presenta como Apple Music → artista y álbum separados, botón Siguiente OK |
+| Windows, **iTunes** | iTunes no avisa a Windows: lector nuevo por su interfaz COM (`src/win/lector-itunes.c`), solo con la ventana de iTunes abierta (nunca abre iTunes). Canción, álbum, portada, posición y botones. | CI: iTunes falso COM → canciones, pausa/sigue y siguiente OK (0,9 % CPU con el falso) |
+| Windows/Linux, web **music.apple.com** | El navegador (Chrome, Edge, Firefox) lo pasa a SMTC / MPRIS. | Igual que YouTube en el navegador; sin probar con la web de Apple (pide cuenta) |
+| Linux, **Cider** y **Sidra** (clientes no oficiales) | MPRIS propio de cada app. | Igual que VLC/MPRIS; nombre reconocido |
+| Mac, app Música | Now Playing (ya estaba) | CI macOS 26 |
+
+Todas cuentan como «con derechos» para el aviso DMCA.

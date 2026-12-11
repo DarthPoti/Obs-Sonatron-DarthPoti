@@ -1,0 +1,41 @@
+name: Prueba del instalador provisional
+on:
+  push:
+    branches: ['claude/project-thread-6hpicb']
+    paths: ['tools/instalador-prueba/**', '.github/workflows/prueba-instalador.yml']
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquetes falsos y OBS falso
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pf\obs-plugins\64bit, pf\data\obs-plugins\falsotron\locale, pd\falsotron\bin\64bit, pd\falsotron\data\locale, obsfalso\bin\64bit | Out-Null
+          'x' | Set-Content pf\obs-plugins\64bit\falsotron.dll; 'x' | Set-Content pf\obs-plugins\64bit\libcompartida.dll; 'a=b' | Set-Content pf\data\obs-plugins\falsotron\locale\es-ES.ini
+          'x' | Set-Content pd\falsotron\bin\64bit\falsotron.dll; 'a=b' | Set-Content pd\falsotron\data\locale\es-ES.ini
+          'x' | Set-Content obsfalso\bin\64bit\obs64.exe
+          $o = (Resolve-Path obsfalso).Path
+          New-Item -Force "HKLM:\SOFTWARE\OBS Studio" | Out-Null
+          Set-ItemProperty "HKLM:\SOFTWARE\OBS Studio" -Name "(default)" -Value $o
+      - name: Compilar
+        shell: pwsh
+        run: |
+          $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"; if (-not (Test-Path $mk)) { choco install nsis -y | Out-Null }
+          & $mk -WX -V2 -DNOMBRE=Falsotron -DID=falsotron -DVERSION=0.0.0 -DMODO=pf "-DORIGEN=$PWD\pf" "-DSALIDA=$PWD\pf.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
+          & $mk -WX -V2 -DNOMBRE=FalsotronPD -DID=falsotron -DVERSION=0.0.0 -DMODO=pd "-DORIGEN=$PWD\pd" "-DSALIDA=$PWD\pd.exe" tools\instalador-prueba\provisional.nsh; if ($LASTEXITCODE) { exit 1 }
+      - name: Instalar, comprobar y desinstalar
+        shell: pwsh
+        run: |
+          $o = (Resolve-Path obsfalso).Path
+          Start-Process .\pf.exe -ArgumentList '/S' -Wait
+          Start-Process .\pd.exe -ArgumentList '/S' -Wait
+          $deben = @("$o\obs-plugins\64bit\falsotron.dll", "$o\obs-plugins\64bit\libcompartida.dll", "$o\data\obs-plugins\falsotron\locale\es-ES.ini", "$o\data\obs-plugins\falsotron\desinstalar-falsotron.exe", "$env:ProgramData\obs-studio\plugins\falsotron\bin\64bit\falsotron.dll", "$env:ProgramData\obs-studio\plugins\falsotron\data\locale\es-ES.ini")
+          foreach ($f in $deben) { if (-not (Test-Path $f)) { Write-Error "falta $f"; exit 1 } else { Write-Host "OK $f" } }
+          Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Falsotron (prueba)" | Select DisplayName, UninstallString | Format-List
+          Start-Process "$o\data\obs-plugins\falsotron\desinstalar-falsotron.exe" -ArgumentList '/S' -Wait; Start-Sleep 5
+          Start-Process "$env:ProgramData\obs-studio\plugins\falsotron\desinstalar-falsotron.exe" -ArgumentList '/S' -Wait; Start-Sleep 5
+          if (Test-Path "$o\obs-plugins\64bit\falsotron.dll") { Write-Error "no se desinstalo pf"; exit 1 }
+          if (-not (Test-Path "$o\obs-plugins\64bit\libcompartida.dll")) { Write-Error "borro la libreria compartida"; exit 1 }
+          if (Test-Path "$env:ProgramData\obs-studio\plugins\falsotron\bin") { Write-Error "no se desinstalo pd"; exit 1 }
+          Write-Host "Instalador provisional: instala y desinstala bien en los dos modos"

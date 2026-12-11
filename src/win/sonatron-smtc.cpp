@@ -13,7 +13,7 @@
  * sale de la DLL.
  *
  * Compilar (Developer Command Prompt, x64):
- *   cl /nologo /std:c++17 /EHsc /O2 /MT /LD /DUNICODE /D_UNICODE src\win\sonatron-smtc.cpp
+ *   cl /nologo /std:c++20 /EHsc /O2 /MT /LD /DUNICODE /D_UNICODE src\win\sonatron-smtc.cpp
  *      /link windowsapp.lib /OUT:sonatron-smtc.dll
  */
 #define WIN32_LEAN_AND_MEAN
@@ -67,7 +67,7 @@ HANDLE evento = nullptr;
 std::thread hilo;
 sn_smtc_cb cb = nullptr;
 void *cb_data = nullptr;
-sn_smtc_log logf = nullptr;
+sn_smtc_log registro_fn = nullptr;
 unsigned contador = 0;
 
 void log(int nivel, const char *fmt, ...)
@@ -77,8 +77,8 @@ void log(int nivel, const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
-	if (logf)
-		logf(nivel, buf);
+	if (registro_fn)
+		registro_fn(nivel, buf);
 }
 
 std::string utf8(const std::wstring_view &w)
@@ -387,7 +387,7 @@ extern "C" __declspec(dllexport) int sn_smtc_iniciar(sn_smtc_cb f, void *data, s
 			return 1;
 		cb = f;
 		cb_data = data;
-		logf = lf;
+		registro_fn = lf;
 		parar = false;
 		lista_sucia = true;
 		if (!evento)

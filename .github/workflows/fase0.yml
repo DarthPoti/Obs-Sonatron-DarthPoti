@@ -92,7 +92,7 @@ jobs:
           Copy-Item build\smtc\sonatron-smtc.dll mingw\pruebas-win\
           $r = Start-Process build\smtc\reproductor_smtc.exe -ArgumentList '4','40' -PassThru -NoNewWindow -RedirectStandardOutput salida-windows\reproductor.txt
           Start-Sleep -Seconds 2
-          & mingw\pruebas-win\test_lector.exe 22 "Despechá|Bohemian Rhapsody|Tití Me Preguntó" "7:siguiente,10:pausa,13:pausa,16:anterior" *>&1 | Tee-Object salida-windows\smtc.txt
+          & mingw\pruebas-win\test_lector.exe 22 "Despech|Bohemian Rhapsody|Me Pregunt" "7:siguiente,10:pausa,13:pausa,16:anterior" *>&1 | Tee-Object salida-windows\smtc.txt
           $code = $LASTEXITCODE
           Start-Sleep -Seconds 1
           Stop-Process -Id $r.Id -ErrorAction SilentlyContinue

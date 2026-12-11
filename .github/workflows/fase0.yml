@@ -131,7 +131,14 @@ jobs:
           Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibraryExW(string f, System.IntPtr h, uint fl);'
           foreach ($d in 'sonatron.dll','sonatron-smtc.dll') {
             $h = [W.K]::LoadLibraryExW("$bin\$d", [IntPtr]::Zero, 0x00000008)
-            if ($h -eq [IntPtr]::Zero) { Write-Error "$d no carga: error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"; exit 1 }
+            if ($h -eq [IntPtr]::Zero) {
+              $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+              # que funcion falta: lo que importa la DLL frente a lo que exportan obs.dll y obs-frontend-api.dll
+              $exp = (dumpbin /exports "$bin\obs.dll") + (dumpbin /exports "$bin\obs-frontend-api.dll") | ForEach-Object { ($_ -split '\s+')[-1] }
+              $imp = dumpbin /imports "$bin\$d" | Select-String '^\s+[0-9A-F]+\s+(\S+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+              $imp | Where-Object { $_ -match "^(gs_|obs_|os_|dstr|text_|blog|b[a-z]+$)" -and $exp -notcontains $_ } | ForEach-Object { Write-Host "no exportada: $_" }
+              Write-Error "$d no carga: error $err"; exit 1
+            }
             Write-Host "$d carga con la obs.dll de OBS $env:OBS_WIN"
           }
           New-Item -ItemType Directory -Force final | Out-Null

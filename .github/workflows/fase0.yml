@@ -129,6 +129,8 @@ jobs:
           $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
           Copy-Item "$pkg\sonatron\bin\64bit\*" $bin
           Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibraryExW(string f, System.IntPtr h, uint fl);'
+          Write-Host "--- funciones de imagen que exporta la obs.dll de OBS $env:OBS_WIN:"
+          dumpbin /exports "$bin\obs.dll" | Select-String "image_file|texture_file|texture_create" | ForEach-Object { ($_ -split '\s+')[-1] }
           foreach ($d in 'sonatron.dll','sonatron-smtc.dll') {
             $h = [W.K]::LoadLibraryExW("$bin\$d", [IntPtr]::Zero, 0x00000008)
             if ($h -eq [IntPtr]::Zero) {

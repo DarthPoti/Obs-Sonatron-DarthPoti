@@ -15,7 +15,6 @@
 #include <util/dstr.h>
 #include <util/platform.h>
 #include <util/threading.h>
-#include <graphics/image-file.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,11 +133,27 @@ static uint8_t *portada_datos_pend = NULL;
 static size_t portada_len_pend = 0;
 static char portada_url_pend[1024] = "";
 
-/* portada lista para subir (de trabajador a hilo grafico) */
+/* portada lista para subir (de trabajador a hilo grafico). Ojo: las
+ * funciones gs_image_file* no estan exportadas en la obs.dll de OBS 33 para
+ * Windows; gs_create_texture_file_data y gs_texture_create si. */
+struct imagen {
+	uint8_t *datos;
+	enum gs_color_format formato;
+	uint32_t cx, cy;
+};
 static pthread_mutex_t img_mtx;
-static gs_image_file4_t *img_lista = NULL;
+static struct imagen *img_lista = NULL;
 static bool img_quitar = false;
-static gs_image_file4_t *img_gpu = NULL; /* solo hilo grafico */
+static gs_texture_t *tex_gpu = NULL; /* solo hilo grafico */
+static uint32_t tex_cx = 0, tex_cy = 0;
+
+static void imagen_liberar(struct imagen *im)
+{
+	if (!im)
+		return;
+	bfree(im->datos);
+	bfree(im);
+}
 
 static char *ruta_config(const char *nombre)
 {
@@ -187,7 +202,7 @@ static void url_a_ruta(const char *url, char *out, size_t n)
 
 static void preparar_portada(uint32_t hash, uint8_t *datos, size_t len, const char *url)
 {
-	gs_image_file4_t *img = NULL;
+	struct imagen *img = NULL;
 	char *tmp = ruta_config("portada.tmp");
 	char ruta[1024] = "";
 	uint8_t *descargado = NULL;
@@ -210,21 +225,17 @@ static void preparar_portada(uint32_t hash, uint8_t *datos, size_t len, const ch
 		sn_copiar(ruta, sizeof(ruta), tmp);
 	if (*ruta) {
 		img = bzalloc(sizeof(*img));
-		gs_image_file4_init(img, ruta, GS_IMAGE_ALPHA_PREMULTIPLY);
-		if (!img->image3.image2.image.loaded) {
+		img->datos = gs_create_texture_file_data(ruta, &img->formato, &img->cx, &img->cy);
+		if (!img->datos || !img->cx || !img->cy || img->cx > 8192 || img->cy > 8192) {
 			blog(LOG_INFO, "[Sonatron] la portada no se pudo leer (%s)", ruta);
-			gs_image_file4_free(img);
-			bfree(img);
+			imagen_liberar(img);
 			img = NULL;
 		}
 	}
 	bfree(descargado);
 	bfree(tmp);
 	pthread_mutex_lock(&img_mtx);
-	if (img_lista) {
-		gs_image_file4_free(img_lista);
-		bfree(img_lista);
-	}
+	imagen_liberar(img_lista);
 	img_lista = img;
 	img_quitar = img == NULL;
 	pthread_mutex_unlock(&img_mtx);
@@ -271,11 +282,11 @@ static void *trabajar(void *arg)
 
 gs_texture_t *sn_plugin_portada(uint32_t *cx, uint32_t *cy)
 {
-	if (!img_gpu || !img_gpu->image3.image2.image.texture)
+	if (!tex_gpu)
 		return NULL;
-	*cx = img_gpu->image3.image2.image.cx;
-	*cy = img_gpu->image3.image2.image.cy;
-	return img_gpu->image3.image2.image.texture;
+	*cx = tex_cx;
+	*cy = tex_cy;
+	return tex_gpu;
 }
 
 /* ------------------------------------------------------------------ */
@@ -328,7 +339,7 @@ static void al_cambio(void *data, const sn_pista *p, int cambios)
 static float acumulado = 0;
 static void tic(void *param, float seconds)
 {
-	gs_image_file4_t *nueva = NULL;
+	struct imagen *nueva = NULL;
 	bool quitar = false;
 	pthread_mutex_lock(&img_mtx);
 	if (img_lista || img_quitar) {
@@ -340,16 +351,18 @@ static void tic(void *param, float seconds)
 	pthread_mutex_unlock(&img_mtx);
 	if (nueva || quitar) {
 		obs_enter_graphics();
-		if (img_gpu) {
-			gs_image_file4_free(img_gpu);
-			bfree(img_gpu);
-			img_gpu = NULL;
+		if (tex_gpu) {
+			gs_texture_destroy(tex_gpu);
+			tex_gpu = NULL;
 		}
 		if (nueva) {
-			gs_image_file4_init_texture(nueva);
-			img_gpu = nueva;
+			const uint8_t *planos[1] = {nueva->datos};
+			tex_gpu = gs_texture_create(nueva->cx, nueva->cy, nueva->formato, 1, planos, 0);
+			tex_cx = nueva->cx;
+			tex_cy = nueva->cy;
 		}
 		obs_leave_graphics();
+		imagen_liberar(nueva);
 	}
 	acumulado += seconds;
 	if (acumulado >= 1.0f) {

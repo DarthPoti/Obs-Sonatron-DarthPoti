@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <obs-module.h>
-#include <graphics/image-file.h>
+#include <graphics/graphics.h>
 #include "nucleo.h"
 
 /* lo que se muestra ahora (copia; la fuente la consulta en su tick) */

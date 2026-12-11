@@ -35,6 +35,11 @@ bool sn_ventanas_iniciar(const char *patrones_extra);
 void sn_ventanas_parar(void);
 bool sn_ventanas_orden(const char *id, int orden, int64_t arg);
 
+/* iTunes para Windows (COM); lo arrancan y paran las funciones de ventanas */
+bool sn_itunes_iniciar(void);
+void sn_itunes_parar(void);
+bool sn_itunes_orden(const char *id, int orden, int64_t arg);
+
 /* Archivo de texto (radio, programas que exportan la cancion) */
 bool sn_archivo_iniciar(const char *ruta, const char *patron, const char *nombre, int minutos_inactivo);
 void sn_archivo_parar(void);
@@ -44,6 +49,7 @@ void sn_archivo_parar(void);
 #define SN_ID_MAC "mac:"
 #define SN_ID_VENTANA "ventana:"
 #define SN_ID_ARCHIVO "archivo:"
+#define SN_ID_ITUNES "itunes:"
 
 #ifdef __cplusplus
 }

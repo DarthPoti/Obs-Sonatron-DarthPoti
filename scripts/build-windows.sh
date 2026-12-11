@@ -28,7 +28,7 @@ for f in "$ROOT"/src/*.c "$ROOT"/src/win/*.c; do
   $CC $CFLAGS -c "$f" -o "$OBJ/$(basename "${f%.c}").o"
 done
 LDFLAGS="-shared -static-libgcc -Wl,--enable-stdcall-fixup"
-LIBS="-Wl,-Bstatic -lwinpthread -Wl,-Bdynamic -lwinhttp -lbcrypt -lshell32 -lole32 -luser32 -lkernel32 -lws2_32 -lm"
+LIBS="-Wl,-Bstatic -lwinpthread -Wl,-Bdynamic -lwinhttp -lbcrypt -lshell32 -lole32 -loleaut32 -luuid -luser32 -lkernel32 -lws2_32 -lm"
 # 1) enlazar sin libobs para saber que funciones vienen de obs.dll
 set +e
 $CC $LDFLAGS -o "$OUT/tmp.dll" "$OBJ"/*.o $LIBS 2> "$OUT/undef.log"

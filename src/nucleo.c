@@ -227,6 +227,7 @@ static const struct {
 	{"itunes", "iTunes"},
 	{"com.apple.podcasts", "Podcasts"},
 	{"cider", "Cider"},
+	{"sidra", "Sidra"},
 	{"tidal", "TIDAL"},
 	{"deezer", "Deezer"},
 	{"AmazonMusic", "Amazon Music"},
@@ -310,7 +311,7 @@ void sn_nombre_app(const char *id, char *out, size_t n)
 }
 
 static const char *apps_con_derechos[] = {
-	"spotify", "apple music", "com.apple.music", "applemusic", "itunes", "cider", "tidal", "deezer",
+	"spotify", "apple music", "com.apple.music", "applemusic", "itunes", "cider", "sidra", "tidal", "deezer",
 	"amazon music", "amazonmusic", "youtube music", "ytmdesktop", "ytmusic", "soundcloud", "qobuz",
 	"napster", "pandora",
 };
@@ -448,6 +449,23 @@ void sn_limpiar_titulo(char *artista, size_t na, char *titulo, size_t nt)
 	}
 	recortar(artista);
 	recortar(titulo);
+}
+
+bool sn_separar_apple(const char *app_id, char *artista, size_t na, char *album, size_t nal)
+{
+	if (!app_id || !artista || !album || *album)
+		return false;
+	if (!contiene_ci(app_id, "applemusic") && !contiene_ci(app_id, "itunes"))
+		return false;
+	char *sep = strstr(artista, " \xE2\x80\x94 "); /* « — » (raya) */
+	if (!sep || sep == artista || !sep[5])
+		return false;
+	sn_copiar(album, nal, sep + 5);
+	*sep = 0;
+	recortar(artista);
+	recortar(album);
+	(void)na;
+	return true;
 }
 
 static const char *separadores[] = {" - ", " · ", " | ", " — ", " – ", " / "};

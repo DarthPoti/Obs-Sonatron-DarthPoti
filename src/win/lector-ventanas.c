@@ -260,6 +260,7 @@ bool sn_ventanas_iniciar(const char *extra)
 {
 	if (vivo)
 		return true;
+	sn_itunes_iniciar();
 	cargar_patrones(extra);
 	memset(vistas, 0, sizeof(vistas));
 	parar = false;
@@ -273,6 +274,7 @@ bool sn_ventanas_iniciar(const char *extra)
 
 void sn_ventanas_parar(void)
 {
+	sn_itunes_parar();
 	if (!vivo)
 		return;
 	pthread_mutex_lock(&mtx);
@@ -296,7 +298,8 @@ void sn_ventanas_parar(void)
 
 bool sn_ventanas_orden(const char *id, int orden, int64_t arg)
 {
-	(void)arg;
+	if (sn_itunes_orden(id, orden, arg))
+		return true;
 	size_t lp = strlen(SN_ID_VENTANA);
 	if (!id || strncmp(id, SN_ID_VENTANA, lp))
 		return false;

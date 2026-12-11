@@ -10,7 +10,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shobjidl_core.h>
 #include <systemmediatransportcontrolsinterop.h>
+#include <string>
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
@@ -37,6 +39,9 @@ static const wchar_t *canciones[][2] = {
 	{L"Estopa", L"Como Camarón"},
 };
 static int actual = 0;
+/* modo «apple»: se presenta como Apple Music para Windows, que manda
+ * «Artista — Album» en el campo artista y el album vacio */
+static bool modo_apple = false;
 static std::atomic<bool> sonando{true};
 static SystemMediaTransportControls smtc{nullptr};
 static RandomAccessStreamReference portada{nullptr};
@@ -46,9 +51,14 @@ static void poner_cancion()
 	auto upd = smtc.DisplayUpdater();
 	upd.ClearAll();
 	upd.Type(MediaPlaybackType::Music);
-	upd.MusicProperties().Artist(canciones[actual][0]);
+	if (modo_apple) {
+		upd.MusicProperties().Artist(std::wstring(canciones[actual][0]) + L" \u2014 Prueba gama Tron");
+		upd.MusicProperties().AlbumTitle(L"");
+	} else {
+		upd.MusicProperties().Artist(canciones[actual][0]);
+		upd.MusicProperties().AlbumTitle(L"Prueba gama Tron");
+	}
 	upd.MusicProperties().Title(canciones[actual][1]);
-	upd.MusicProperties().AlbumTitle(L"Prueba gama Tron");
 	if (portada)
 		upd.Thumbnail(portada);
 	upd.Update();
@@ -68,6 +78,9 @@ int wmain(int argc, wchar_t **argv)
 {
 	int cada = argc > 1 ? _wtoi(argv[1]) : 4;
 	int total = argc > 2 ? _wtoi(argv[2]) : 30;
+	modo_apple = argc > 3 && !wcscmp(argv[3], L"apple");
+	if (modo_apple)
+		SetCurrentProcessExplicitAppUserModelID(L"AppleInc.AppleMusicWin_nzyj5cx40ttqa!App");
 	init_apartment(apartment_type::single_threaded);
 	HWND hwnd = CreateWindowExW(0, L"STATIC", L"Reproductor de prueba Sonatron", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100,
 				    nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);

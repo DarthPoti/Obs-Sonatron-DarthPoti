@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir -p pruebas-win
           x86_64-w64-mingw32-gcc -O2 -std=gnu11 -D_WIN32_WINNT=0x0A00 -o pruebas-win/test_lector.exe \
-            tests/test_lector.c src/nucleo.c src/win/lector-smtc.c src/win/lector-ventanas.c -static -lpthread
+            tests/test_lector.c src/nucleo.c src/win/lector-smtc.c src/win/lector-ventanas.c src/win/lector-itunes.c -static -lpthread -lole32 -loleaut32 -luuid
           x86_64-w64-mingw32-gcc -O2 -municode -o pruebas-win/vlc.exe tests/win/ventana_falsa.c
           x86_64-w64-mingw32-gcc -O2 -municode -o pruebas-win/winamp.exe tests/win/ventana_falsa.c
           # el lector SMTC busca su DLL junto a la del plugin: en la prueba, junto al .exe
@@ -98,6 +98,35 @@ jobs:
           Stop-Process -Id $r.Id -ErrorAction SilentlyContinue
           Write-Host "--- el reproductor recibio:"
           Get-Content salida-windows\reproductor.txt | Select-String "ORDEN|ERROR"
+          exit $code
+      - name: Apple Music para Windows (SMTC con «Artista — Album»)
+        shell: pwsh
+        run: |
+          $r = Start-Process build\smtc\reproductor_smtc.exe -ArgumentList '5','26','apple' -PassThru -NoNewWindow -RedirectStandardOutput salida-windows\apple-reproductor.txt
+          Start-Sleep -Seconds 2
+          & mingw\pruebas-win\test_lector.exe 14 "Despech|Bohemian Rhapsody" "9:siguiente" *>&1 | Tee-Object salida-windows\apple-music.txt
+          $code = $LASTEXITCODE
+          Start-Sleep -Seconds 1
+          Stop-Process -Id $r.Id -ErrorAction SilentlyContinue
+          $t = Get-Content salida-windows\apple-music.txt -Raw
+          if ($t -notmatch 'app=Apple Music') { Write-Host "ERROR: no se ve como Apple Music"; exit 1 }
+          if ($t -notmatch 'Queen - Bohemian Rhapsody \| album=Prueba gama Tron') { Write-Host "ERROR: artista y album sin separar"; exit 1 }
+          exit $code
+      - name: iTunes para Windows (COM, con un iTunes falso)
+        shell: pwsh
+        run: |
+          $wsc = (Resolve-Path tests\win\itunes_falso.wsc).Path
+          & regsvr32.exe /s scrobj.dll /n "/i:$wsc"
+          Start-Sleep -Seconds 1
+          $env:SN_ITUNES_ESTADO = "$PWD\salida-windows\itunes-estado.txt"
+          $env:SN_ITUNES_SIN_VENTANA = "1"; $env:SN_VENTANAS = "1"; $env:SN_SIN_SISTEMA = "1"
+          & mingw\pruebas-win\test_lector.exe 14 "Despech|Bohemian Rhapsody|Me Pregunt" "4:siguiente,7:pausa,9:pausa,11:siguiente" *>&1 | Tee-Object salida-windows\itunes.txt
+          $code = $LASTEXITCODE
+          Write-Host "--- el iTunes falso recibio:"
+          Get-Content "$env:SN_ITUNES_ESTADO.log"
+          $o = Get-Content "$env:SN_ITUNES_ESTADO.log" -Raw
+          if (($o -split 'NextTrack').Count -lt 3 -or ($o -split 'PlayPause').Count -lt 3) { Write-Host "ERROR: faltan ordenes"; exit 1 }
+          if ((Get-Content salida-windows\itunes.txt -Raw) -notmatch 'app=iTunes') { exit 1 }
           exit $code
       - name: Plan B por titulo de ventana (VLC y Winamp falsos)
         shell: pwsh

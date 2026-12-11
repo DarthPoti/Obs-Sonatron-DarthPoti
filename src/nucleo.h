@@ -120,6 +120,9 @@ bool sn_patron_casar(const char *patron, const char *texto, char *artista, size_
 /* Si no hay artista y el titulo es «Artista - Cancion.mp3», lo separa y quita
  * la extension. */
 void sn_limpiar_titulo(char *artista, size_t na, char *titulo, size_t nt);
+/* Apple Music para Windows manda «Artista — Álbum» en el campo artista y el
+ * álbum vacío: lo separa (solo si app_id es de Apple Music o iTunes). */
+bool sn_separar_apple(const char *app_id, char *artista, size_t na, char *album, size_t nal);
 /* Formato del texto: {titulo} {artista} {album} {app}. Si un campo esta
  * vacio, quita el separador que lo acompaña (« - », « · », « | », « — »). */
 void sn_formatear(const char *fmt, const sn_pista *p, char *out, size_t n);

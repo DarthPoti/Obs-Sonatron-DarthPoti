@@ -38,9 +38,9 @@ static void aviso(void *d, const sn_pista *p, int cambios)
 	} else {
 		char txt[1200];
 		sn_formatear("{artista} - {titulo}", p, txt, sizeof(txt));
-		printf("[%6.2f] %s%s%s | %s | %s | app=%s | pos=%lld/%lld ms | portada=%s%s | dmca=%d\n", seg(),
+		printf("[%6.2f] %s%s%s | %s | album=%s | %s | app=%s | pos=%lld/%lld ms | portada=%s%s | dmca=%d\n", seg(),
 		       (cambios & SN_CAMBIO_CANCION) ? "CANCION " : "", (cambios & SN_CAMBIO_ESTADO) ? "ESTADO " : "",
-		       (cambios & SN_CAMBIO_PORTADA) ? "PORTADA " : "", txt,
+		       (cambios & SN_CAMBIO_PORTADA) ? "PORTADA " : "", txt, p->album,
 		       p->estado == SN_SONANDO ? "sonando" : p->estado == SN_PAUSA ? "pausa" : "parado", p->app,
 		       (long long)p->pos_ms, (long long)p->dur_ms,
 		       p->portada_len ? "datos " : (*p->portada_url ? "url " : "no"),

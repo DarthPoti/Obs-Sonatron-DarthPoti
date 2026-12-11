@@ -85,6 +85,21 @@ static void patrones(void)
 	strcpy(ti, "cancion_sin_artista.FLAC");
 	sn_limpiar_titulo(a, sizeof(a), ti, sizeof(ti));
 	CHECK(!strcmp(a, "") && !strcmp(ti, "cancion_sin_artista"), "limpiar 2: '%s' '%s'", a, ti);
+	/* Apple Music para Windows: «Artista — Album» en el artista */
+	{
+		char ar[128] = "Rosalía \xE2\x80\x94 MOTOMAMI", al[128] = "";
+		CHECK(sn_separar_apple("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", ar, sizeof(ar), al, sizeof(al)) &&
+			      !strcmp(ar, "Rosalía") && !strcmp(al, "MOTOMAMI"),
+		      "apple: '%s' '%s'", ar, al);
+		char ar2[128] = "AC/DC \xE2\x80\x94 Back In Black", al2[128] = "";
+		CHECK(!sn_separar_apple("Spotify.exe", ar2, sizeof(ar2), al2, sizeof(al2)) && !*al2,
+		      "apple solo en Apple Music: '%s'", ar2);
+		char ar3[128] = "Queen \xE2\x80\x94 Live", al3[128] = "A Night at the Opera";
+		CHECK(!sn_separar_apple("AppleMusic", ar3, sizeof(ar3), al3, sizeof(al3)), "apple con album: '%s'", ar3);
+		char ar4[128] = "Estopa", al4[128] = "";
+		CHECK(!sn_separar_apple("iTunes", ar4, sizeof(ar4), al4, sizeof(al4)) && !strcmp(ar4, "Estopa"),
+		      "apple sin raya");
+	}
 	/* mayusculas sin importar en lo literal */
 	CHECK(sn_patron_casar("{titulo} - mpc-hc", "Algo - MPC-HC", NULL, 0, ti, sizeof(ti), NULL, 0) &&
 		      !strcmp(ti, "Algo"),

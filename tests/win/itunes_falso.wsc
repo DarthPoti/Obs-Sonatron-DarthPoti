@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sonatron by DarthPoti - iTunes FALSO para las pruebas de Windows
+  Copyright (C) 2026 DarthPoti - SPDX-License-Identifier: GPL-3.0-or-later
+
+  Se registra como «iTunes.Application» (regsvr32 scrobj.dll /n /i:...) y
+  responde como la interfaz COM de iTunes: CurrentTrack, PlayerState,
+  PlayerPosition, PlayPause, NextTrack, BackTrack. Como Sonatron pide y
+  suelta el objeto en cada vuelta, el estado se guarda en un archivo
+  (variable SN_ITUNES_ESTADO) y cada orden se apunta en el mismo archivo .log.
+-->
+<component>
+<registration progid="iTunes.Application" classid="{6A1F5E3C-2B7D-4C9A-9E51-0D3A7B8C5F21}" description="iTunes falso Sonatron" version="1"/>
+<public>
+  <property name="PlayerState"><get/></property>
+  <property name="CurrentTrack"><get/></property>
+  <property name="PlayerPosition"><get/><put/></property>
+  <method name="PlayPause"/>
+  <method name="Play"/>
+  <method name="Pause"/>
+  <method name="NextTrack"/>
+  <method name="BackTrack"/>
+</public>
+<script language="JScript"><![CDATA[
+var canciones = [["Rosalía", "Despechá", "MOTOMAMI"], ["Queen", "Bohemian Rhapsody", "A Night at the Opera"],
+                 ["Bad Bunny", "Tití Me Preguntó", "Un Verano Sin Ti"], ["Estopa", "Como Camarón", "Estopa"]];
+var fso = new ActiveXObject("Scripting.FileSystemObject");
+var ruta = new ActiveXObject("WScript.Shell").Environment("PROCESS")("SN_ITUNES_ESTADO");
+function cargar() {
+  if (!fso.FileExists(ruta)) return {i: 0, sonando: 1};
+  var f = fso.OpenTextFile(ruta, 1); var t = f.ReadAll(); f.Close();
+  var p = t.split(",");
+  return {i: parseInt(p[0], 10) || 0, sonando: parseInt(p[1], 10)};
+}
+function guardar(e) { var f = fso.CreateTextFile(ruta, true); f.Write(e.i + "," + e.sonando); f.Close(); }
+function apuntar(txt) { var f = fso.OpenTextFile(ruta + ".log", 8, true); f.WriteLine("ORDEN " + txt); f.Close(); }
+function get_PlayerState() { return cargar().sonando; }
+function get_PlayerPosition() { return 42; }
+function put_PlayerPosition(v) { apuntar("PlayerPosition=" + v); }
+function get_CurrentTrack() {
+  var c = canciones[cargar().i];
+  var t = new Object();
+  t.Name = c[1]; t.Artist = c[0]; t.Album = c[2]; t.Duration = 200;
+  return t;
+}
+function PlayPause() { var e = cargar(); e.sonando = e.sonando ? 0 : 1; guardar(e); apuntar("PlayPause"); }
+function Play() { var e = cargar(); e.sonando = 1; guardar(e); apuntar("Play"); }
+function Pause() { var e = cargar(); e.sonando = 0; guardar(e); apuntar("Pause"); }
+function NextTrack() { var e = cargar(); e.i = (e.i + 1) % 4; guardar(e); apuntar("NextTrack"); }
+function BackTrack() { var e = cargar(); e.i = (e.i + 3) % 4; guardar(e); apuntar("BackTrack"); }
+]]></script>
+</component>

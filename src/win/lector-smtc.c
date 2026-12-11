@@ -47,6 +47,7 @@ static void cb_info(void *data, const sn_smtc_info *i, int quitada)
 	sn_copiar(s.titulo, sizeof(s.titulo), i->titulo);
 	sn_copiar(s.artista, sizeof(s.artista), i->artista);
 	sn_copiar(s.album, sizeof(s.album), i->album);
+	sn_separar_apple(i->app_id, s.artista, sizeof(s.artista), s.album, sizeof(s.album));
 	/* YouTube en el navegador: «Artista - Cancion» en el titulo y sin artista,
 	 * o el canal como artista. Solo se separa si no hay artista. */
 	if (!*s.artista)

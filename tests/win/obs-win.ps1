@@ -1,4 +1,4 @@
-# Sonatron by DarthPoti - abre OBS (portable) de verdad en Windows con dos
+# Sonatron by DarthPoti - abre OBS de verdad en Windows con dos
 # tarjetas Sonatron y un reproductor SMTC de prueba, saca capturas de
 # pantalla y copia el registro. Para la nube (GitHub Actions).
 # Copyright (C) 2026 DarthPoti
@@ -12,8 +12,8 @@ $obsDir = (Resolve-Path $Obs).Path
 $dest = 'C:\ProgramData\obs-studio\plugins'
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item -Recurse -Force "$Pkg\sonatron" $dest
-New-Item -ItemType File -Force "$obsDir\portable_mode.txt" | Out-Null
-$cfg = "$obsDir\config\obs-studio"
+# instalacion normal (no portable): OBS 33 solo mira ProgramData asi
+$cfg = "$env:APPDATA\obs-studio"
 New-Item -ItemType Directory -Force "$cfg\basic\scenes", "$cfg\basic\profiles\Sono", "$cfg\plugin_config\sonatron" | Out-Null
 '{"guia_version":"1.0.0-beta.1"}' | Set-Content -Encoding utf8 "$cfg\plugin_config\sonatron\estado.json"
 $ini = "[General]`r`nFirstRun=true`r`nLastVersion=553648129`r`nLanguage=es-ES`r`nEnableAutoUpdates=false`r`n[Basic]`r`nProfile=Sono`r`nProfileDir=Sono`r`nSceneCollection=Sono`r`nSceneCollectionFile=Sono`r`n"
@@ -38,7 +38,7 @@ $json | Set-Content -Encoding utf8 "$cfg\basic\scenes\Sono.json"
 $r = Start-Process $Repro -ArgumentList '20','120' -PassThru -NoNewWindow -RedirectStandardOutput "$Out\reproductor.txt"
 Start-Sleep -Seconds 2
 $exe = Get-ChildItem $obsDir -Recurse -Filter obs64.exe | Select-Object -First 1
-$o = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList '--portable','--multi','--disable-updater','--disable-shutdown-check' -PassThru
+$o = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList '--multi','--disable-updater','--disable-shutdown-check' -PassThru
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Foto($nombre) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

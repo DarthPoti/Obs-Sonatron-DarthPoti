@@ -22,6 +22,7 @@ FirstRun=true
 LastVersion=553648129
 Language=es-ES
 EnableAutoUpdates=false
+MacOSPermissionsDialogLastShown=1
 [Basic]
 Profile=Sono
 ProfileDir=Sono

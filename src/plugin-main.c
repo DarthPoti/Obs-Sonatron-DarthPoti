@@ -15,6 +15,7 @@
 #include <util/dstr.h>
 #include <util/platform.h>
 #include <util/threading.h>
+#include <graphics/vec2.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,7 @@
 #include "lector.h"
 #include "plugin.h"
 #include "http.h"
+#include "qtbridge.h"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -133,26 +135,25 @@ static uint8_t *portada_datos_pend = NULL;
 static size_t portada_len_pend = 0;
 static char portada_url_pend[1024] = "";
 
-/* portada lista para subir (de trabajador a hilo grafico). Ojo: las
- * funciones gs_image_file* no estan exportadas en la obs.dll de OBS 33 para
- * Windows; gs_create_texture_file_data y gs_texture_create si. */
-struct imagen {
-	uint8_t *datos;
-	enum gs_color_format formato;
-	uint32_t cx, cy;
-};
+/* portada lista (bytes jpg/png) para las fuentes: la dibuja Qt en el hilo de
+ * cada fuente; aqui nunca se decodifica nada en el hilo grafico */
 static pthread_mutex_t img_mtx;
-static struct imagen *img_lista = NULL;
-static bool img_quitar = false;
-static gs_texture_t *tex_gpu = NULL; /* solo hilo grafico */
-static uint32_t tex_cx = 0, tex_cy = 0;
+static uint8_t *portada_bytes = NULL;
+static size_t portada_bytes_len = 0;
+static uint32_t portada_bytes_hash = 0;
 
-static void imagen_liberar(struct imagen *im)
+bool sn_plugin_portada_datos(uint32_t *hash, uint8_t **datos, size_t *len)
 {
-	if (!im)
-		return;
-	bfree(im->datos);
-	bfree(im);
+	bool cambio = false;
+	pthread_mutex_lock(&img_mtx);
+	if (*hash != portada_bytes_hash) {
+		*hash = portada_bytes_hash;
+		*datos = portada_bytes_len ? bmemdup(portada_bytes, portada_bytes_len) : NULL;
+		*len = portada_bytes_len;
+		cambio = true;
+	}
+	pthread_mutex_unlock(&img_mtx);
+	return cambio;
 }
 
 static char *ruta_config(const char *nombre)
@@ -179,6 +180,35 @@ static bool escribir_archivo(const char *ruta, const void *datos, size_t n)
 	return ok;
 }
 
+static uint8_t *leer_archivo(const char *ruta, size_t *n)
+{
+#ifdef _WIN32
+	wchar_t w[1024];
+	if (!MultiByteToWideChar(CP_UTF8, 0, ruta, -1, w, 1024))
+		return NULL;
+	FILE *f = _wfopen(w, L"rb");
+#else
+	FILE *f = fopen(ruta, "rb");
+#endif
+	if (!f)
+		return NULL;
+	uint8_t *d = NULL;
+	if (fseek(f, 0, SEEK_END) == 0) {
+		long t = ftell(f);
+		if (t > 0 && t < 16 * 1024 * 1024 && fseek(f, 0, SEEK_SET) == 0) {
+			d = bmalloc((size_t)t);
+			if (fread(d, 1, (size_t)t, f) != (size_t)t) {
+				bfree(d);
+				d = NULL;
+			} else {
+				*n = (size_t)t;
+			}
+		}
+	}
+	fclose(f);
+	return d;
+}
+
 static void url_a_ruta(const char *url, char *out, size_t n)
 {
 	/* file:///home/x/a%20b.jpg -> /home/x/a b.jpg ; file:///C:/x -> C:/x */
@@ -202,44 +232,38 @@ static void url_a_ruta(const char *url, char *out, size_t n)
 
 static void preparar_portada(uint32_t hash, uint8_t *datos, size_t len, const char *url)
 {
-	struct imagen *img = NULL;
-	char *tmp = ruta_config("portada.tmp");
-	char ruta[1024] = "";
-	uint8_t *descargado = NULL;
-	if (!datos && url && *url) {
+	(void)hash;
+	uint8_t *propio = NULL;
+	size_t n = 0;
+	if (datos && len) {
+		propio = bmemdup(datos, len);
+		n = len;
+	} else if (url && *url) {
 		if (!strncmp(url, "file://", 7)) {
+			char ruta[1024];
 			url_a_ruta(url, ruta, sizeof(ruta));
+			propio = leer_archivo(ruta, &n);
 		} else if (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8)) {
 			long st = 0;
-			size_t n = 0;
-			descargado = (uint8_t *)sn_http_ex("GET", url, NULL, NULL, &st, &n, NULL, NULL);
-			if (descargado && st == 200 && n > 0 && n < 16 * 1024 * 1024) {
-				datos = descargado;
-				len = n;
-			} else {
+			uint8_t *d = (uint8_t *)sn_http_ex("GET", url, NULL, NULL, &st, &n, NULL, NULL);
+			if (d && st == 200 && n > 0 && n < 16 * 1024 * 1024)
+				propio = d;
+			else {
+				bfree(d);
+				n = 0;
 				blog(LOG_INFO, "[Sonatron] no se pudo bajar la portada (%ld)", st);
 			}
 		}
 	}
-	if (datos && len && tmp && escribir_archivo(tmp, datos, len))
-		sn_copiar(ruta, sizeof(ruta), tmp);
-	if (*ruta) {
-		img = bzalloc(sizeof(*img));
-		img->datos = gs_create_texture_file_data(ruta, &img->formato, &img->cx, &img->cy);
-		if (!img->datos || !img->cx || !img->cy || img->cx > 8192 || img->cy > 8192) {
-			blog(LOG_INFO, "[Sonatron] la portada no se pudo leer (%s)", ruta);
-			imagen_liberar(img);
-			img = NULL;
-		}
-	}
-	bfree(descargado);
-	bfree(tmp);
+	uint32_t h = propio && n ? sn_hash(propio, n) : 0;
+	if (propio && n && !h)
+		h = 1;
 	pthread_mutex_lock(&img_mtx);
-	imagen_liberar(img_lista);
-	img_lista = img;
-	img_quitar = img == NULL;
+	bfree(portada_bytes);
+	portada_bytes = propio;
+	portada_bytes_len = propio ? n : 0;
+	portada_bytes_hash = h;
 	pthread_mutex_unlock(&img_mtx);
-	(void)hash;
 }
 
 static void *trabajar(void *arg)
@@ -278,15 +302,6 @@ static void *trabajar(void *arg)
 	}
 	pthread_mutex_unlock(&mtx);
 	return NULL;
-}
-
-gs_texture_t *sn_plugin_portada(uint32_t *cx, uint32_t *cy)
-{
-	if (!tex_gpu)
-		return NULL;
-	*cx = tex_cx;
-	*cy = tex_cy;
-	return tex_gpu;
 }
 
 /* ------------------------------------------------------------------ */
@@ -335,35 +350,11 @@ static void al_cambio(void *data, const sn_pista *p, int cambios)
 	pthread_mutex_unlock(&mtx);
 }
 
-/* hilo grafico: subir portada y revisar pausas cada segundo */
+/* revisar pausas cada segundo */
 static float acumulado = 0;
 static void tic(void *param, float seconds)
 {
-	struct imagen *nueva = NULL;
-	bool quitar = false;
-	pthread_mutex_lock(&img_mtx);
-	if (img_lista || img_quitar) {
-		nueva = img_lista;
-		quitar = img_quitar;
-		img_lista = NULL;
-		img_quitar = false;
-	}
-	pthread_mutex_unlock(&img_mtx);
-	if (nueva || quitar) {
-		obs_enter_graphics();
-		if (tex_gpu) {
-			gs_texture_destroy(tex_gpu);
-			tex_gpu = NULL;
-		}
-		if (nueva) {
-			const uint8_t *planos[1] = {nueva->datos};
-			tex_gpu = gs_texture_create(nueva->cx, nueva->cy, nueva->formato, 1, planos, 0);
-			tex_cx = nueva->cx;
-			tex_cy = nueva->cy;
-		}
-		obs_leave_graphics();
-		imagen_liberar(nueva);
-	}
+	(void)param;
 	acumulado += seconds;
 	if (acumulado >= 1.0f) {
 		acumulado = 0;
@@ -431,6 +422,103 @@ static void atajo(void *data, obs_hotkey_id id, obs_hotkey_t *k, bool pulsado)
 }
 
 /* ------------------------------------------------------------------ */
+/* menu Herramientas › CodePoti › Sonatron                               */
+
+struct buscar_fuente {
+	obs_source_t *encontrada;
+};
+
+static bool buscar_en_escena(obs_scene_t *escena, obs_sceneitem_t *item, void *data)
+{
+	(void)escena;
+	struct buscar_fuente *b = data;
+	obs_source_t *s = obs_sceneitem_get_source(item);
+	if (s && !strcmp(obs_source_get_unversioned_id(s), "sonatron_fuente")) {
+		b->encontrada = obs_source_get_ref(s);
+		return false;
+	}
+	return true;
+}
+
+static bool buscar_global(void *data, obs_source_t *s)
+{
+	struct buscar_fuente *b = data;
+	if (!strcmp(obs_source_get_unversioned_id(s), "sonatron_fuente")) {
+		b->encontrada = obs_source_get_ref(s);
+		return false;
+	}
+	return true;
+}
+
+/* crea la tarjeta en la escena actual (abajo a la izquierda) */
+static obs_source_t *crear_en_escena(void)
+{
+	obs_source_t *esc_src = obs_frontend_get_current_scene();
+	obs_scene_t *escena = esc_src ? obs_scene_from_source(esc_src) : NULL;
+	obs_source_t *s = NULL;
+	if (escena) {
+		char nombre[128];
+		snprintf(nombre, sizeof(nombre), "%s", obs_module_text("Fuente.NombreEscena"));
+		for (int i = 2; i < 100; i++) {
+			obs_source_t *ya = obs_get_source_by_name(nombre);
+			if (!ya)
+				break;
+			obs_source_release(ya);
+			snprintf(nombre, sizeof(nombre), "%s %d", obs_module_text("Fuente.NombreEscena"), i);
+		}
+		s = obs_source_create("sonatron_fuente", nombre, NULL, NULL);
+		if (s) {
+			obs_sceneitem_t *it = obs_scene_add(escena, s);
+			struct obs_video_info ovi;
+			if (it && obs_get_video_info(&ovi)) {
+				uint32_t h = obs_source_get_height(s);
+				struct vec2 pos;
+				vec2_set(&pos, 40.f, (float)ovi.base_height - (float)h - 40.f);
+				obs_sceneitem_set_pos(it, &pos);
+			}
+		}
+	}
+	obs_source_release(esc_src);
+	return s;
+}
+
+static void menu_anadir(void *d)
+{
+	(void)d;
+	obs_source_t *s = crear_en_escena();
+	if (s) {
+		obs_frontend_open_source_properties(s);
+		obs_source_release(s);
+	}
+}
+
+static void menu_disenos(void *d)
+{
+	(void)d;
+	struct buscar_fuente b = {NULL};
+	obs_source_t *esc_src = obs_frontend_get_current_scene();
+	obs_scene_t *escena = esc_src ? obs_scene_from_source(esc_src) : NULL;
+	if (escena)
+		obs_scene_enum_items(escena, buscar_en_escena, &b);
+	obs_source_release(esc_src);
+	if (!b.encontrada)
+		obs_enum_sources(buscar_global, &b);
+	if (!b.encontrada)
+		b.encontrada = crear_en_escena();
+	if (b.encontrada) {
+		obs_frontend_open_source_properties(b.encontrada);
+		obs_source_release(b.encontrada);
+	}
+}
+
+static void menu_iniciar(void)
+{
+	sn_menu_add(obs_module_text("Menu.Anadir"), obs_module_text("Menu.AnadirPlano"), -1, menu_anadir, NULL);
+	sn_menu_add(obs_module_text("Menu.Disenos"), obs_module_text("Menu.DisenosPlano"), -1, menu_disenos, NULL);
+	sn_guia_iniciar();
+}
+
+/* ------------------------------------------------------------------ */
 /* modulo                                                                */
 
 static void fijar_modulo(void)
@@ -471,6 +559,9 @@ bool obs_module_load(void)
 	sn_log_poner(log_nucleo);
 	sn_nucleo_iniciar(al_cambio, NULL);
 	sn_nucleo_ajustes(&ajustes);
+	sn_qt_iniciar();
+	if (!sn_qt_listo())
+		blog(LOG_WARNING, "[Sonatron] sin la parte Qt la tarjeta no se puede dibujar");
 	obs_register_source(&sn_fuente_info);
 	trab_salir = false;
 	trabajador_vivo = pthread_create(&trabajador, NULL, trabajar, NULL) == 0;
@@ -506,6 +597,7 @@ void obs_module_post_load(void)
 		hk[2] = obs_hotkey_register_frontend("sonatron.anterior", obs_module_text("Atajo.Anterior"), atajo,
 						     (void *)(intptr_t)SN_ORDEN_ANTERIOR);
 	}
+	menu_iniciar();
 	iniciado = true;
 }
 
@@ -513,6 +605,8 @@ void obs_module_unload(void)
 {
 	if (iniciado) {
 		obs_frontend_remove_event_callback(al_evento, NULL);
+		sn_guia_terminar();
+		sn_menu_terminar();
 		if (obs_frontend_streaming_active())
 			guardar_historial();
 	}

@@ -3,11 +3,11 @@
 # Copyright (C) 2026 DarthPoti
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Requiere: gcc, libobs-dev, libcurl4-openssl-dev, libglib2.0-dev
-# Uso: [VERSION=0.0.0-fase0] scripts/build-linux.sh
+# Requiere: gcc, g++, libobs-dev, libcurl4-openssl-dev, libglib2.0-dev, qt6-base-dev
+# Uso: [VERSION=1.0.0-beta.1] scripts/build-linux.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=${VERSION:-0.0.0-fase0}
+VERSION=${VERSION:-1.0.0-beta.1}
 OBS_INC=${OBS_INC:-/usr/include/obs}
 OUT="$ROOT/build/linux"
 NAME="Sonatron-$VERSION-linux-x86_64"
@@ -19,9 +19,14 @@ for f in "$ROOT"/src/*.c "$ROOT"/src/linux/*.c; do
   gcc -fPIC -O2 -std=gnu11 -Wall -Wno-unused-parameter -fvisibility=hidden \
     -DSONATRON_VERSION="\"$VERSION\"" $GIO -I"$OBS_INC" -c "$f" -o "$OUT/obj/$(basename "${f%.c}").o"
 done
-gcc -shared "$OUT"/obj/*.o -o "$PKG/sonatron/bin/64bit/sonatron.so" \
-  -lobs -lobs-frontend-api -lcurl -lm -lpthread -ldl $(pkg-config --libs gio-2.0)
-cp -r "$ROOT/data/locale" "$PKG/sonatron/data/"
+QT="$(pkg-config --cflags Qt6Widgets)"
+for f in "$ROOT"/src/*.cpp; do
+  g++ -c -fPIC -O2 -std=c++17 -Wall -fvisibility=hidden -I"$OBS_INC" $QT "$f" -o "$OUT/obj/$(basename "$f").o"
+done
+g++ -shared "$OUT"/obj/*.o -o "$PKG/sonatron/bin/64bit/sonatron.so" \
+  -lobs -lobs-frontend-api -lcurl -lm -lpthread -ldl $(pkg-config --libs gio-2.0) $(pkg-config --libs Qt6Widgets)
+cp -r "$ROOT/data/locale" "$ROOT/data/fonts" "$PKG/sonatron/data/"
+[ -d "$ROOT/data/guia" ] && cp -r "$ROOT/data/guia" "$PKG/sonatron/data/"
 cp "$ROOT/LICENSE" "$ROOT/README.md" "$PKG/"
 cat > "$PKG/instalar.sh" <<'SH'
 #!/usr/bin/env bash

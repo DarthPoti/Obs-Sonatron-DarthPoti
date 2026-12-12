@@ -1,5 +1,5 @@
-# Sonatron by DarthPoti - compilacion y pruebas (fase 0, sin publicar)
-name: Fase 0
+# Sonatron by DarthPoti - compilacion y pruebas (sin publicar)
+name: Compilar y probar
 
 on:
   push:
@@ -12,6 +12,8 @@ permissions:
 env:
   OBS_TAG: 30.2.3
   OBS_WIN: 33.0.1
+  # Qt6 que usa OBS (obs-deps): tarjeta, guia y menu
+  QT_DEPS: 2024-05-08
 
 jobs:
   linux:
@@ -21,18 +23,14 @@ jobs:
       - name: Herramientas
         run: |
           sudo apt-get update
-          sudo apt-get install -y libobs-dev libglib2.0-dev libcurl4-openssl-dev xvfb dbus vlc-bin vlc-plugin-base ffmpeg
+          sudo apt-get install -y libobs-dev libglib2.0-dev libcurl4-openssl-dev qt6-base-dev xvfb dbus dbus-x11 vlc-bin vlc-plugin-base ffmpeg \
+            obs-studio pulseaudio xdotool imagemagick bc
       - name: Compilar
         run: scripts/build-linux.sh
-      - name: OBS (texto freetype2 para la prueba)
-        run: |
-          mkdir -p deps && cd deps
-          apt-get download "obs-studio=$(dpkg-query -W -f='${Version}' libobs-dev)"
-          dpkg -x obs-studio_*.deb obs
-      - name: Pruebas (nucleo, MPRIS falso, VLC, OBS de verdad, consumo)
-        run: |
-          OBS_PLUGINS="$PWD/deps/obs/usr/lib/x86_64-linux-gnu/obs-plugins" \
-          OBS_DATA="$PWD/deps/obs/usr/share/obs/obs-plugins" tests/linux.sh salida-linux
+      - name: Pruebas (nucleo, MPRIS falso, VLC)
+        run: tests/linux.sh salida-linux
+      - name: OBS de verdad (diseños, visualizador con audio, menu, propiedades, guia, cierre)
+        run: tests/obs-gui.sh salida-linux/obs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -41,7 +39,28 @@ jobs:
             build/linux/*.tar.gz
             salida-linux/
 
+  ui-windows:
+    # parte Qt (tarjeta, guia, menu): MSVC, como el Qt de OBS para Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qt6 de obs-deps
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/obsproject/obs-deps/releases/download/$env:QT_DEPS/windows-deps-qt6-$env:QT_DEPS-x64.zip" -OutFile qt6.zip
+          Expand-Archive qt6.zip -DestinationPath deps\qt6
+      - name: Compilar sonatron-ui.dll
+        shell: cmd
+        run: |
+          set QT_DIR=%CD%\deps\qt6
+          call scripts\build-ui-windows.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-windows
+          path: build/ui-windows/sonatron-ui.dll
+
   windows-mingw:
+    needs: [ui-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -49,8 +68,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y mingw-w64 zip
       - name: Codigo de OBS (cabeceras)
         run: git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-windows
+          path: ui
       - name: Compilar el plugin (MinGW)
-        run: OBS_LIBOBS=deps/obs-studio/libobs scripts/build-windows.sh
+        run: UI_DLL=ui/sonatron-ui.dll OBS_LIBOBS=deps/obs-studio/libobs scripts/build-windows.sh
       - name: Compilar las pruebas
         run: |
           mkdir -p pruebas-win
@@ -155,12 +178,14 @@ jobs:
           Expand-Archive (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName -DestinationPath p
           $pkg = (Get-ChildItem p | Select-Object -First 1).FullName
           Copy-Item build\smtc\sonatron-smtc.dll "$pkg\sonatron\bin\64bit\"
+          if (!(Test-Path "$pkg\sonatron\data\sonatron-ui.dll")) { Write-Error "falta sonatron-ui.dll"; exit 1 }
           $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
           Copy-Item "$pkg\sonatron\bin\64bit\*" $bin
+          Copy-Item "$pkg\sonatron\data\sonatron-ui.dll" $bin
           Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibraryExW(string f, System.IntPtr h, uint fl);'
           Write-Host "--- funciones de imagen que exporta la obs.dll de OBS $env:OBS_WIN:"
           dumpbin /exports "$bin\obs.dll" | Select-String "image_file|texture_file|texture_create" | ForEach-Object { ($_ -split '\s+')[-1] }
-          foreach ($d in 'sonatron.dll','sonatron-smtc.dll') {
+          foreach ($d in 'sonatron-ui.dll','sonatron.dll','sonatron-smtc.dll') {
             $h = [W.K]::LoadLibraryExW("$bin\$d", [IntPtr]::Zero, 0x00000008)
             if ($h -eq [IntPtr]::Zero) {
               $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
@@ -174,6 +199,11 @@ jobs:
           }
           New-Item -ItemType Directory -Force final | Out-Null
           Compress-Archive -Path $pkg -DestinationPath "final\$(Split-Path $pkg -Leaf).zip"
+      - name: OBS 33 de verdad con la tarjeta (portable, captura de pantalla)
+        shell: pwsh
+        timeout-minutes: 6
+        continue-on-error: true
+        run: tests\win\obs-win.ps1 -Obs obs -Pkg (Get-ChildItem p | Select-Object -First 1).FullName -Repro build\smtc\reproductor_smtc.exe -Out salida-windows\obs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -186,22 +216,25 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Codigo de OBS (cabeceras)
-        run: git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
+      - name: Codigo de OBS (cabeceras) y Qt6 de obs-deps
+        run: |
+          git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
+          curl -fsSL -o deps/qt6.tar.xz "https://github.com/obsproject/obs-deps/releases/download/$QT_DEPS/macos-deps-qt6-$QT_DEPS-universal.tar.xz"
+          mkdir -p deps/qt6 && tar -xf deps/qt6.tar.xz -C deps/qt6
       - name: Compilar
-        run: OBS_SRC=deps/obs-studio scripts/build-macos.sh
+        run: OBS_SRC=deps/obs-studio QT_DIR=deps/qt6 scripts/build-macos.sh
       - name: Comprobar el paquete
         run: |
-          B=build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin/Contents
+          B=build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin/Contents
           lipo -info $B/MacOS/sonatron
           lipo -info $B/Resources/sonatron-mr.dylib
-          codesign -v build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin
+          codesign -v build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin
           sw_vers
       - name: Now Playing con reproductor de prueba (ayudante dentro de /usr/bin/perl)
         continue-on-error: true
         run: |
           mkdir -p salida-macos
-          B=build/macos/Sonatron-0.0.0-fase0-macos/sonatron.plugin/Contents/Resources
+          B=build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin/Contents/Resources
           clang -O2 -fobjc-arc -framework Foundation -framework AppKit -framework AVFoundation -framework MediaPlayer \
             tests/mac/reproductor_mac.m -o reproductor_mac
           python3 - <<'PY'
@@ -219,6 +252,10 @@ jobs:
             ./test_lector 20 "Despechá|Bohemian Rhapsody" "8:siguiente,11:pausa,14:pausa" 2>&1 | tee salida-macos/now-playing.txt
           echo "--- el reproductor recibio:"; grep -E "ORDEN|AVISO" salida-macos/reproductor.txt || true
           grep -q "RESULTADO: OK" salida-macos/now-playing.txt
+      - name: OBS 33 de verdad con la tarjeta (captura de pantalla)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: tests/mac/obs-mac.sh build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin salida-macos/obs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

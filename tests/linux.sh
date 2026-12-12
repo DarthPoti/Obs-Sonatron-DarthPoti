@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Sonatron by DarthPoti - todas las pruebas de Linux
-# Requiere: gcc, libglib2.0-dev, libobs-dev, xvfb, dbus, vlc (cvlc), ffmpeg y el
-# paquete compilado (scripts/build-linux.sh). OBS_PLUGINS=carpeta con
-# text-freetype2.so y OBS_DATA=carpeta con sus datos (del .deb de obs-studio).
+# Requiere: gcc, libglib2.0-dev, xvfb, dbus, vlc (cvlc) y ffmpeg.
 # Uso: tests/linux.sh carpeta_salida
 # Copyright (C) 2026 DarthPoti
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -28,7 +26,6 @@ gcc -O2 -std=gnu11 -o "$W/test_mac" "$ROOT/tests/test_lector.c" "$ROOT/src/nucle
 
 gcc -O2 -std=gnu11 -o "$W/mpris_falso" "$ROOT/tests/mpris_falso.c" $G
 gcc -O2 -std=gnu11 -o "$W/test_lector" "$ROOT/tests/test_lector.c" "$ROOT/src/nucleo.c" "$ROOT/src/linux/lector-mpris.c" "$ROOT/src/ventanas-vacio.c" $G -lpthread
-gcc -O1 -o "$W/harness" "$ROOT/tests/obs_harness.c" -I/usr/include/obs -lobs -lm -lpthread 2>/dev/null
 
 paso "MPRIS con reproductor falso (botones incluidos)"
 cat > "$W/mpris.sh" <<SH
@@ -57,29 +54,7 @@ SH
 dbus-run-session -- bash "$W/vlc.sh" > "$OUTD/mpris-vlc.txt" 2>&1 || mal "vlc"
 grep -E "CANCION|RESULTADO|CPU|vistos" "$OUTD/mpris-vlc.txt" | head -8
 
-if [ -n "${OBS_PLUGINS:-}" ]; then
-  P="$ROOT/build/linux/Sonatron-${VERSION:-0.0.0-fase0}-linux-x86_64/sonatron"
-  ffmpeg -loglevel error -y -f lavfi -i "color=c=0x3e8fd6:s=256x256" -vf "drawbox=x=40:y=40:w=176:h=176:color=0xcf4655:t=fill" -frames:v 1 "$W/med/portada.png"
-  harness() { # modo segundos
-    cat > "$W/obs.sh" <<SH
-export SN_CONFIG="$W/cfg-\$1"; mkdir -p "\$SN_CONFIG"
-export SN_PORTADA="$W/med/portada.png"
-"$W/mpris_falso" sonatronprueba 4 \$((\$2+10)) > /dev/null &
-xvfb-run -a "$W/harness" "$P/bin/64bit/sonatron.so" "$P/data" "$OBS_PLUGINS/text-freetype2.so" "$OBS_DATA/text-freetype2" "$OUTD" \$1 \$2
-r=\$?; kill %1 2>/dev/null; exit \$r
-SH
-    dbus-run-session -- bash "$W/obs.sh" "$1" "$2"
-  }
-  paso "OBS de verdad: fuente, portada, capturas y cierre"
-  harness con 16 > "$OUTD/obs-con.txt" 2>&1 || mal "obs"
-  grep -E "Ahora suena|CAPTURA|CIERRE|anunciadas|descargado" "$OUTD/obs-con.txt"
-  for f in "$OUTD"/captura-*.ppm; do ffmpeg -loglevel error -y -i "$f" "${f%.ppm}.png" && rm -f "$f"; done
-  paso "Consumo: Sonatron frente a una fuente de texto normal de OBS (30 s cada una)"
-  harness texto 30 2>&1 | grep "^CPU" | tee -a "$OUTD/consumo.txt"
-  harness con 30 2>&1 | grep "^CPU" | tee -a "$OUTD/consumo.txt"
-else
-  echo "(sin OBS_PLUGINS: se salta la prueba con OBS de verdad)"
-fi
+# la prueba con OBS de verdad (ventana, audio, menu, propiedades) esta en tests/obs-gui.sh
 rm -rf "$W"
 echo; echo "pruebas fallidas: $fallos"
 exit $fallos

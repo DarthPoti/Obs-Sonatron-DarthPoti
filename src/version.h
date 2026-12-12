@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #ifndef SONATRON_VERSION
-#define SONATRON_VERSION "0.0.0-fase0"
+#define SONATRON_VERSION "1.0.0-beta.1"
 #endif
 #define SONATRON_REPO "DarthPoti/Obs-Sonatron-DarthPoti"
 #define SN_VERSION SONATRON_VERSION

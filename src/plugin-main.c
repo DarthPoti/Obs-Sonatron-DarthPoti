@@ -626,5 +626,16 @@ void obs_module_unload(void)
 		pthread_detach(trabajador);
 		trabajador_vivo = false;
 	}
+	/* portada guardada (si el trabajador aun la cambia, ya da igual: OBS se cierra) */
+	pthread_mutex_lock(&mtx);
+	bfree(portada_datos_pend);
+	portada_datos_pend = NULL;
+	pthread_mutex_unlock(&mtx);
+	pthread_mutex_lock(&img_mtx);
+	bfree(portada_bytes);
+	portada_bytes = NULL;
+	portada_bytes_len = 0;
+	portada_bytes_hash = 0;
+	pthread_mutex_unlock(&img_mtx);
 	blog(LOG_INFO, "[Sonatron] descargado");
 }

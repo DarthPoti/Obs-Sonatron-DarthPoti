@@ -3,15 +3,12 @@
 # pantalla y copia el registro. Para la nube (GitHub Actions).
 # Copyright (C) 2026 DarthPoti
 # SPDX-License-Identifier: GPL-3.0-or-later
-param([string]$Obs, [string]$Pkg, [string]$Repro, [string]$Out)
+param([string]$Obs, [string]$Repro, [string]$Out)
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $obsDir = (Resolve-Path $Obs).Path
-# plugin en la carpeta nueva de OBS 33
-$dest = 'C:\ProgramData\obs-studio\plugins'
-New-Item -ItemType Directory -Force $dest | Out-Null
-Copy-Item -Recurse -Force "$Pkg\sonatron" $dest
+# el plugin ya lo ha dejado el instalador en C:\ProgramData\obs-studio\plugins\sonatron
 # instalacion normal (no portable): OBS 33 solo mira ProgramData asi
 $cfg = "$env:APPDATA\obs-studio"
 New-Item -ItemType Directory -Force "$cfg\basic\scenes", "$cfg\basic\profiles\Sono", "$cfg\plugin_config\sonatron" | Out-Null

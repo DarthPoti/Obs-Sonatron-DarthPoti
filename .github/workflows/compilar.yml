@@ -54,10 +54,18 @@ jobs:
         run: |
           set QT_DIR=%CD%\deps\qt6
           call scripts\build-ui-windows.cmd
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compilar sonatron-smtc.dll (va en el instalador)
+        shell: cmd
+        run: scripts\build-smtc-windows.cmd
       - uses: actions/upload-artifact@v4
         with:
           name: ui-windows
-          path: build/ui-windows/sonatron-ui.dll
+          path: |
+            build/ui-windows/sonatron-ui.dll
+            build/smtc/sonatron-smtc.dll
 
   windows-mingw:
     needs: [ui-windows]
@@ -65,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Herramientas
-        run: sudo apt-get update && sudo apt-get install -y mingw-w64 zip
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 zip nsis
       - name: Codigo de OBS (cabeceras)
         run: git clone --depth 1 --branch "$OBS_TAG" https://github.com/obsproject/obs-studio.git deps/obs-studio
       - uses: actions/download-artifact@v4
@@ -73,7 +81,7 @@ jobs:
           name: ui-windows
           path: ui
       - name: Compilar el plugin (MinGW)
-        run: UI_DLL=ui/sonatron-ui.dll OBS_LIBOBS=deps/obs-studio/libobs scripts/build-windows.sh
+        run: UI_DLL=$(find ui -name sonatron-ui.dll) SMTC_DLL=$(find ui -name sonatron-smtc.dll) OBS_LIBOBS=deps/obs-studio/libobs scripts/build-windows.sh
       - name: Compilar las pruebas
         run: |
           mkdir -p pruebas-win
@@ -172,38 +180,50 @@ jobs:
           Write-Host "OBS: $($a.name)"
           Invoke-WebRequest $a.browser_download_url -OutFile obs.zip
           Expand-Archive obs.zip -DestinationPath obs
-      - name: Paquete final y carga con la obs.dll de OBS 33
+      - name: Instalador en silencio (ProgramData) y carga con la obs.dll de OBS 33
         shell: pwsh
         run: |
           Expand-Archive (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName -DestinationPath p
-          $pkg = (Get-ChildItem p | Select-Object -First 1).FullName
-          Copy-Item build\smtc\sonatron-smtc.dll "$pkg\sonatron\bin\64bit\"
-          if (!(Test-Path "$pkg\sonatron\data\sonatron-ui.dll")) { Write-Error "falta sonatron-ui.dll"; exit 1 }
+          $exe = (Get-ChildItem p -Recurse -Filter *-instalador.exe | Select-Object -First 1).FullName
+          # una copia vieja puesta a mano (bin\64bit) debe desaparecer
+          New-Item -ItemType Directory -Force "$env:ProgramData\obs-studio\plugins\sonatron\bin\64bit" | Out-Null
+          Set-Content "$env:ProgramData\obs-studio\plugins\sonatron\bin\64bit\sonatron.dll" "vieja"
+          $pr = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+          if ($pr.ExitCode) { Write-Error "instalador: codigo $($pr.ExitCode)"; exit 1 }
+          $d = "$env:ProgramData\obs-studio\plugins\sonatron"
+          Get-ChildItem $d -Recurse -Depth 1 | ForEach-Object { $_.FullName }
+          foreach ($f in 'sonatron.dll','sonatron-smtc.dll','data\sonatron-ui.dll','data\locale\es-ES.ini','data\fonts\Oswald-Bold.ttf','data\guia\es\paso-1.png','desinstalar-sonatron.exe','LICENSE') {
+            if (-not (Test-Path "$d\$f")) { Write-Error "falta $f"; exit 1 }
+          }
+          if (Test-Path "$d\bin") { Write-Error "no ha quitado la copia vieja (bin)"; exit 1 }
+          $u = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonatron' -ErrorAction SilentlyContinue
+          if (-not $u) { Write-Error "sin entrada en Agregar o quitar programas"; exit 1 }
+          "Registrado: $($u.DisplayName) $($u.DisplayVersion)"
           $bin = (Get-ChildItem obs -Recurse -Filter obs.dll | Select-Object -First 1).DirectoryName
-          Copy-Item "$pkg\sonatron\bin\64bit\*" $bin
-          Copy-Item "$pkg\sonatron\data\sonatron-ui.dll" $bin
+          New-Item -ItemType Directory -Force carga | Out-Null
+          Copy-Item "$bin\*.dll" carga
+          Copy-Item "$d\*.dll", "$d\data\sonatron-ui.dll" carga
           Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibraryExW(string f, System.IntPtr h, uint fl);'
-          Write-Host "--- funciones de imagen que exporta la obs.dll de OBS $env:OBS_WIN:"
-          dumpbin /exports "$bin\obs.dll" | Select-String "image_file|texture_file|texture_create" | ForEach-Object { ($_ -split '\s+')[-1] }
-          foreach ($d in 'sonatron-ui.dll','sonatron.dll','sonatron-smtc.dll') {
-            $h = [W.K]::LoadLibraryExW("$bin\$d", [IntPtr]::Zero, 0x00000008)
-            if ($h -eq [IntPtr]::Zero) {
-              $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-              # que funcion falta: lo que importa la DLL frente a lo que exportan obs.dll y obs-frontend-api.dll
-              $exp = (dumpbin /exports "$bin\obs.dll") + (dumpbin /exports "$bin\obs-frontend-api.dll") | ForEach-Object { ($_ -split '\s+')[-1] }
-              $imp = dumpbin /imports "$bin\$d" | Select-String '^\s+[0-9A-F]+\s+(\S+)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-              $imp | Where-Object { $_ -match "^(gs_|obs_|os_|dstr|text_|blog|b[a-z]+$)" -and $exp -notcontains $_ } | ForEach-Object { Write-Host "no exportada: $_" }
-              Write-Error "$d no carga: error $err"; exit 1
-            }
-            Write-Host "$d carga con la obs.dll de OBS $env:OBS_WIN"
+          foreach ($x in 'sonatron-ui.dll','sonatron.dll','sonatron-smtc.dll') {
+            $h = [W.K]::LoadLibraryExW("$PWD\carga\$x", [IntPtr]::Zero, 0x00000008)
+            if ($h -eq [IntPtr]::Zero) { Write-Error "$x no carga: error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"; exit 1 }
+            Write-Host "$x carga con la obs.dll de OBS $env:OBS_WIN"
           }
           New-Item -ItemType Directory -Force final | Out-Null
-          Compress-Archive -Path $pkg -DestinationPath "final\$(Split-Path $pkg -Leaf).zip"
-      - name: OBS 33 de verdad con la tarjeta (portable, captura de pantalla)
+          Copy-Item (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName final\
+      - name: OBS 33 de verdad con la tarjeta instalada (captura de pantalla)
         shell: pwsh
         timeout-minutes: 6
         continue-on-error: true
-        run: tests\win\obs-win.ps1 -Obs obs -Pkg (Get-ChildItem p | Select-Object -First 1).FullName -Repro build\smtc\reproductor_smtc.exe -Out salida-windows\obs
+        run: tests\win\obs-win.ps1 -Obs obs -Repro build\smtc\reproductor_smtc.exe -Out salida-windows\obs
+      - name: Desinstalador
+        shell: pwsh
+        run: |
+          $d = "$env:ProgramData\obs-studio\plugins\sonatron"
+          Start-Process "$d\desinstalar-sonatron.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$d\sonatron.dll"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$d\sonatron.dll") { Write-Error "el desinstalador no ha borrado el plugin"; exit 1 }
+          "Instalar y desinstalar: OK"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -181,6 +181,9 @@ static bool itunes_visible(void)
 
 static bool itunes_listo(void)
 {
+	const char *e = getenv("SN_ITUNES_SIN_VENTANA"); /* solo pruebas: sin esperas */
+	if (e && *e == '1')
+		return true;
 	uint64_t ahora = sn_reloj_ns();
 	if (!itunes_visible()) {
 		if (ventana_vista)

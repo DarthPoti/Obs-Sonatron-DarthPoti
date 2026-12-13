@@ -167,7 +167,8 @@ jobs:
           $env:SN_ITUNES_SIN_VENTANA = ""; $env:SN_VENTANAS = "1"; $env:SN_SIN_SISTEMA = "1"
           # «iTunes» abierto 12 s y luego cerrado; Sonatron mirando 26 s
           $env:SN_CLASE_VENTANA = "iTunes"
-          $v = Start-Process mingw\pruebas-win\vlc.exe -ArgumentList '"iTunes"','"iTunes"','12' -PassThru
+          Copy-Item mingw\pruebas-win\vlc.exe mingw\pruebas-win\iTunes.exe
+          $v = Start-Process mingw\pruebas-win\iTunes.exe -ArgumentList '"iTunes"','"iTunes"','12' -PassThru
           $env:SN_CLASE_VENTANA = ""
           $t = Start-Process mingw\pruebas-win\test_lector.exe -ArgumentList '26','"Despech|Bohemian Rhapsody|Me Pregunt"','""' -PassThru -NoNewWindow -RedirectStandardOutput salida-windows\itunes-cierre.txt
           Start-Sleep -Seconds 15

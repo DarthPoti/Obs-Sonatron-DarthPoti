@@ -126,15 +126,63 @@ static bool ventana_vista = false;
 static uint64_t ventana_desde = 0, bloqueo_hasta = 0;
 static bool rot_visto = false; /* iTunes se anuncia en la tabla de objetos activos */
 
-static bool itunes_listo(void)
+/* ¿hay alguna ventana visible de iTunes.exe? (la principal, el MiniPlayer...)
+ * Ojo: FindWindow(«iTunes») puede dar una ventana oculta auxiliar. */
+struct busca_itunes {
+	DWORD pid_ok, pid_no; /* cache simple de la ultima consulta */
+	bool hay;
+};
+
+static bool es_itunes(DWORD pid)
+{
+	HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (!h)
+		return false;
+	wchar_t ruta[MAX_PATH];
+	DWORD n = MAX_PATH;
+	bool si = false;
+	if (QueryFullProcessImageNameW(h, 0, ruta, &n)) {
+		const wchar_t *b = wcsrchr(ruta, L'\\');
+		si = _wcsicmp(b ? b + 1 : ruta, L"iTunes.exe") == 0;
+	}
+	CloseHandle(h);
+	return si;
+}
+
+static BOOL CALLBACK mirar_ventana(HWND w, LPARAM lp)
+{
+	struct busca_itunes *b = (struct busca_itunes *)lp;
+	if (!IsWindowVisible(w))
+		return TRUE;
+	DWORD pid = 0;
+	GetWindowThreadProcessId(w, &pid);
+	if (!pid || pid == b->pid_no)
+		return TRUE;
+	if (pid == b->pid_ok || es_itunes(pid)) {
+		b->hay = true;
+		return FALSE;
+	}
+	b->pid_no = pid;
+	return TRUE;
+}
+
+static bool itunes_visible(void)
 {
 	const char *e = getenv("SN_ITUNES_SIN_VENTANA"); /* solo pruebas */
 	if (e && *e == '1')
 		return true;
+	/* atajo barato: sin ninguna ventana de clase «iTunes» no hay iTunes */
+	if (!FindWindowW(L"iTunes", NULL))
+		return false;
+	struct busca_itunes b = {0, 0, false};
+	EnumWindows(mirar_ventana, (LPARAM)&b);
+	return b.hay;
+}
+
+static bool itunes_listo(void)
+{
 	uint64_t ahora = sn_reloj_ns();
-	/* la ventana principal de iTunes es de la clase «iTunes» */
-	HWND w = FindWindowW(L"iTunes", NULL);
-	if (!w) {
+	if (!itunes_visible()) {
 		if (ventana_vista)
 			bloqueo_hasta = ahora + 20000000000ULL;
 		ventana_vista = false;
@@ -167,15 +215,10 @@ static IDispatch *conectar(void)
 	}
 	/* iTunes ya se anuncio antes y ahora no: se esta cerrando */
 	if (rot_visto) {
+		rot_visto = false;
 		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;
 		return NULL;
 	}
-	/* sin la tabla de objetos activos, solo con la ventana visible (al
-	 * cerrarse, iTunes la oculta antes de terminar) */
-	const char *e = getenv("SN_ITUNES_SIN_VENTANA");
-	HWND w = FindWindowW(L"iTunes", NULL);
-	if (!(e && *e == '1') && !(w && IsWindowVisible(w)))
-		return NULL;
 	if (FAILED(CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, &IID_IDispatch,
 				    (void **)&d))) {
 		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;

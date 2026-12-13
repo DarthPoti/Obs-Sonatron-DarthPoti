@@ -159,6 +159,24 @@ jobs:
           if (($o -split 'NextTrack').Count -lt 3 -or ($o -split 'PlayPause').Count -lt 3) { Write-Host "ERROR: faltan ordenes"; exit 1 }
           if ((Get-Content salida-windows\itunes.txt -Raw) -notmatch 'app=iTunes') { exit 1 }
           exit $code
+      - name: iTunes no se vuelve a abrir al cerrarlo (ventana falsa de iTunes)
+        shell: pwsh
+        run: |
+          $env:SN_ITUNES_ESTADO = "$PWD\salida-windows\itunes2-estado.txt"
+          Remove-Item "$env:SN_ITUNES_ESTADO*" -ErrorAction SilentlyContinue
+          $env:SN_ITUNES_SIN_VENTANA = ""; $env:SN_VENTANAS = "1"; $env:SN_SIN_SISTEMA = "1"
+          # «iTunes» abierto 12 s y luego cerrado; Sonatron mirando 26 s
+          $env:SN_CLASE_VENTANA = "iTunes"
+          $v = Start-Process mingw\pruebas-win\vlc.exe -ArgumentList '"iTunes"','"iTunes"','12' -PassThru
+          $env:SN_CLASE_VENTANA = ""
+          $t = Start-Process mingw\pruebas-win\test_lector.exe -ArgumentList '26','"Despech|Bohemian Rhapsody|Me Pregunt"','""' -PassThru -NoNewWindow -RedirectStandardOutput salida-windows\itunes-cierre.txt
+          Start-Sleep -Seconds 15
+          $a = (Select-String -Path "$env:SN_ITUNES_ESTADO.log" -Pattern CONSULTA -ErrorAction SilentlyContinue).Count
+          $t.WaitForExit()
+          $b = (Select-String -Path "$env:SN_ITUNES_ESTADO.log" -Pattern CONSULTA -ErrorAction SilentlyContinue).Count
+          Write-Host "consultas con iTunes abierto: $a; despues de cerrarlo: $($b - $a)"
+          if ($a -lt 2) { Write-Error "no lee iTunes con la ventana abierta"; exit 1 }
+          if ($b -ne $a) { Write-Error "sigue llamando a iTunes despues de cerrarlo (lo volveria a abrir)"; exit 1 }
       - name: Plan B por titulo de ventana (VLC y Winamp falsos)
         shell: pwsh
         run: |

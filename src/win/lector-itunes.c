@@ -115,17 +115,42 @@ static IDispatch *leer_obj(IDispatch *d, const wchar_t *nombre, VARIANT *args, U
 
 /* ------------------------------------------------------------------ */
 
-static bool itunes_abierto(void)
+/* iTunes solo se toca si su ventana lleva un rato abierta. Al cerrarlo, la
+ * ventana desaparece antes que el proceso y su servidor COM: si en ese
+ * momento se pidiera el objeto con CoCreateInstance, Windows volveria a
+ * abrir iTunes. Por eso: (1) si iTunes esta en la tabla de objetos activos
+ * se usa solo eso, sin arrancar nada; (2) CoCreateInstance solo con la
+ * ventana abierta desde hace 4 s; (3) tras cerrarse la ventana o fallar la
+ * conexion, nada de COM durante 20 s. */
+static bool ventana_vista = false;
+static uint64_t ventana_desde = 0, bloqueo_hasta = 0;
+static bool rot_visto = false; /* iTunes se anuncia en la tabla de objetos activos */
+
+static bool itunes_listo(void)
 {
 	const char *e = getenv("SN_ITUNES_SIN_VENTANA"); /* solo pruebas */
 	if (e && *e == '1')
 		return true;
+	uint64_t ahora = sn_reloj_ns();
 	/* la ventana principal de iTunes es de la clase «iTunes» */
-	return FindWindowW(L"iTunes", NULL) != NULL;
+	HWND w = FindWindowW(L"iTunes", NULL);
+	if (!w) {
+		if (ventana_vista)
+			bloqueo_hasta = ahora + 20000000000ULL;
+		ventana_vista = false;
+		return false;
+	}
+	if (!ventana_vista) {
+		ventana_vista = true;
+		ventana_desde = ahora;
+	}
+	return ahora >= bloqueo_hasta && ahora - ventana_desde >= 4000000000ULL;
 }
 
 static IDispatch *conectar(void)
 {
+	if (!itunes_listo())
+		return NULL;
 	CLSID clsid;
 	if (FAILED(CLSIDFromProgID(L"iTunes.Application", &clsid)))
 		return NULL;
@@ -135,14 +160,27 @@ static IDispatch *conectar(void)
 	if (SUCCEEDED(GetActiveObject(&clsid, NULL, &u)) && u) {
 		u->lpVtbl->QueryInterface(u, &IID_IDispatch, (void **)&d);
 		u->lpVtbl->Release(u);
-		if (d)
+		if (d) {
+			rot_visto = true;
 			return d;
+		}
 	}
-	if (!itunes_abierto())
+	/* iTunes ya se anuncio antes y ahora no: se esta cerrando */
+	if (rot_visto) {
+		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;
+		return NULL;
+	}
+	/* sin la tabla de objetos activos, solo con la ventana visible (al
+	 * cerrarse, iTunes la oculta antes de terminar) */
+	const char *e = getenv("SN_ITUNES_SIN_VENTANA");
+	HWND w = FindWindowW(L"iTunes", NULL);
+	if (!(e && *e == '1') && !(w && IsWindowVisible(w)))
 		return NULL;
 	if (FAILED(CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, &IID_IDispatch,
-				    (void **)&d)))
+				    (void **)&d))) {
+		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;
 		return NULL;
+	}
 	return d;
 }
 

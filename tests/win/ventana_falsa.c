@@ -28,7 +28,9 @@ int wmain(int argc, wchar_t **argv)
 	WNDCLASSW wc = {0};
 	wc.lpfnWndProc = proc;
 	wc.hInstance = GetModuleHandleW(NULL);
-	wc.lpszClassName = L"SonatronVentanaFalsa";
+	/* SN_CLASE_VENTANA=iTunes: se hace pasar por la ventana de iTunes */
+	const wchar_t *clase = _wgetenv(L"SN_CLASE_VENTANA");
+	wc.lpszClassName = clase && *clase ? clase : L"SonatronVentanaFalsa";
 	RegisterClassW(&wc);
 	HWND h = CreateWindowExW(0, wc.lpszClassName, argv[1], WS_OVERLAPPEDWINDOW, 10, 10, 300, 100, NULL, NULL,
 				 wc.hInstance, NULL);

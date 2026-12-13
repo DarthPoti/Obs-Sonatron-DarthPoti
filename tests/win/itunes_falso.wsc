@@ -38,6 +38,7 @@ function get_PlayerState() { return cargar().sonando; }
 function get_PlayerPosition() { return 42; }
 function put_PlayerPosition(v) { apuntar("PlayerPosition=" + v); }
 function get_CurrentTrack() {
+  apuntar("CONSULTA");
   var c = canciones[cargar().i];
   var t = new Object();
   t.Name = c[1]; t.Artist = c[0]; t.Album = c[2]; t.Duration = 200;

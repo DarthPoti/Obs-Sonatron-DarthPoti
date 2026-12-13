@@ -119,12 +119,34 @@ static IDispatch *leer_obj(IDispatch *d, const wchar_t *nombre, VARIANT *args, U
  * ventana desaparece antes que el proceso y su servidor COM: si en ese
  * momento se pidiera el objeto con CoCreateInstance, Windows volveria a
  * abrir iTunes. Por eso: (1) si iTunes esta en la tabla de objetos activos
- * se usa solo eso, sin arrancar nada; (2) CoCreateInstance solo con la
- * ventana abierta desde hace 4 s; (3) tras cerrarse la ventana o fallar la
- * conexion, nada de COM durante 20 s. */
+ * se usa eso, sin arrancar nada; (2) COM solo con una ventana visible de
+ * iTunes.exe abierta desde hace 4 s, mirada otra vez justo antes de
+ * CoCreateInstance; (3) tras cerrarse la ventana o fallar la conexion, nada
+ * de COM durante 20 s. */
 static bool ventana_vista = false;
 static uint64_t ventana_desde = 0, bloqueo_hasta = 0;
-static bool rot_visto = false; /* iTunes se anuncia en la tabla de objetos activos */
+static int diag_ant = -1;
+static bool clase_vista = false; /* hay ventana de clase «iTunes» (aunque oculta) */
+
+/* registro solo al cambiar de estado (para leer el log de OBS sin ruido):
+ * 0 sin ventana, 1 conectado por la tabla, 2 conectado abriendo el objeto,
+ * 3 fallo al conectar, 4 sin cancion, 5 leyendo cancion, 6 solo ocultas */
+static void diag(int e, HRESULT hr)
+{
+	if (e == diag_ant)
+		return;
+	/* ya conectado y leyendo: la conexion de cada vuelta no se repite */
+	if ((e == 1 || e == 2) && (diag_ant == 4 || diag_ant == 5 || diag_ant == 1 || diag_ant == 2))
+		return;
+	diag_ant = e;
+	static const char *txt[] = {"no hay ventana de iTunes visible", "conectado (objeto activo)",
+				    "conectado", "no se pudo conectar", "iTunes no tiene cancion",
+				    "leyendo la cancion", "hay ventana de iTunes pero ninguna visible"};
+	if (e == 3)
+		sn_log(SN_LOG_INFO, "iTunes: %s (0x%08lx); reintento en 20 s", txt[e], (unsigned long)hr);
+	else
+		sn_log(SN_LOG_INFO, "iTunes: %s", txt[e]);
+}
 
 /* ¿hay alguna ventana visible de iTunes.exe? (la principal, el MiniPlayer...)
  * Ojo: FindWindow(«iTunes») puede dar una ventana oculta auxiliar. */
@@ -172,7 +194,8 @@ static bool itunes_visible(void)
 	if (e && *e == '1')
 		return true;
 	/* atajo barato: sin ninguna ventana de clase «iTunes» no hay iTunes */
-	if (!FindWindowW(L"iTunes", NULL))
+	clase_vista = FindWindowW(L"iTunes", NULL) != NULL;
+	if (!clase_vista)
 		return false;
 	struct busca_itunes b = {0, 0, false};
 	EnumWindows(mirar_ventana, (LPARAM)&b);
@@ -186,6 +209,7 @@ static bool itunes_listo(void)
 		return true;
 	uint64_t ahora = sn_reloj_ns();
 	if (!itunes_visible()) {
+		diag(clase_vista ? 6 : 0, S_OK);
 		if (ventana_vista)
 			bloqueo_hasta = ahora + 20000000000ULL;
 		ventana_vista = false;
@@ -207,26 +231,28 @@ static IDispatch *conectar(void)
 		return NULL;
 	IDispatch *d = NULL;
 	IUnknown *u = NULL;
-	/* si ya esta en la tabla de objetos activos, sin arrancar nada */
+	/* si ya esta en la tabla de objetos activos, sin arrancar nada.
+	 * Ojo: iTunes entra y sale de esa tabla segun tenga clientes, asi que
+	 * no estar en ella NO significa que se este cerrando (eso lo dice la
+	 * ventana, que se oculta antes de que el proceso termine). */
 	if (SUCCEEDED(GetActiveObject(&clsid, NULL, &u)) && u) {
 		u->lpVtbl->QueryInterface(u, &IID_IDispatch, (void **)&d);
 		u->lpVtbl->Release(u);
 		if (d) {
-			rot_visto = true;
+			diag(1, S_OK);
 			return d;
 		}
 	}
-	/* iTunes ya se anuncio antes y ahora no: se esta cerrando */
-	if (rot_visto) {
-		rot_visto = false;
+	if (!itunes_visible()) /* justo ahora se ha ocultado */
+		return NULL;
+	HRESULT hr = CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, &IID_IDispatch,
+				      (void **)&d);
+	if (FAILED(hr)) {
+		diag(3, hr);
 		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;
 		return NULL;
 	}
-	if (FAILED(CoCreateInstance(&clsid, NULL, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, &IID_IDispatch,
-				    (void **)&d))) {
-		bloqueo_hasta = sn_reloj_ns() + 20000000000ULL;
-		return NULL;
-	}
+	diag(2, S_OK);
 	return d;
 }
 
@@ -362,6 +388,7 @@ static void *principal(void *p)
 			sn_sesion s;
 			memset(&s, 0, sizeof(s));
 			IDispatch *pista = leer_obj(app, L"CurrentTrack", NULL, 0);
+			diag(pista ? 5 : 4, S_OK);
 			if (!pista) {
 				quitar();
 				clave_ant = 0;

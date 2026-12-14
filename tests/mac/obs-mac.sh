@@ -16,7 +16,7 @@ hdiutil detach -quiet /tmp/obsdmg
 C="$HOME/Library/Application Support/obs-studio"
 mkdir -p "$C/plugins" "$C/basic/scenes" "$C/basic/profiles/Sono" "$C/plugin_config/sonatron"
 rm -rf "$C/plugins/sonatron.plugin"; cp -R "$PLUG" "$C/plugins/"
-echo '{"guia_version":"1.0.0-beta.1"}' > "$C/plugin_config/sonatron/estado.json"
+echo '{"guia_version":"1.0.0"}' > "$C/plugin_config/sonatron/estado.json"
 INI="[General]
 FirstRun=true
 LastVersion=553648129

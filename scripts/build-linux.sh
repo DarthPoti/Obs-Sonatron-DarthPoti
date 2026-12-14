@@ -4,10 +4,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Requiere: gcc, g++, libobs-dev, libcurl4-openssl-dev, libglib2.0-dev, qt6-base-dev
-# Uso: [VERSION=1.0.0-beta.1] scripts/build-linux.sh
+# Uso: [VERSION=1.0.0] scripts/build-linux.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION=${VERSION:-1.0.0-beta.1}
+VERSION=${VERSION:-1.0.0}
 OBS_INC=${OBS_INC:-/usr/include/obs}
 OUT="$ROOT/build/linux"
 NAME="Sonatron-$VERSION-linux-x86_64"
@@ -17,7 +17,7 @@ GIO="$(pkg-config --cflags gio-2.0)"
 for f in "$ROOT"/src/*.c "$ROOT"/src/linux/*.c; do
   case "$(basename "$f")" in ventanas-vacio.c) ;; esac
   gcc -fPIC -O2 -std=gnu11 -Wall -Wno-unused-parameter -fvisibility=hidden \
-    -DSONATRON_VERSION="\"$VERSION\"" $GIO -I"$OBS_INC" -c "$f" -o "$OUT/obj/$(basename "${f%.c}").o"
+    -DSONATRON_VERSION="\"$VERSION\"" -DSN_UPDATER_POSIX $GIO -I"$OBS_INC" -c "$f" -o "$OUT/obj/$(basename "${f%.c}").o"
 done
 QT="$(pkg-config --cflags Qt6Widgets)"
 for f in "$ROOT"/src/*.cpp; do

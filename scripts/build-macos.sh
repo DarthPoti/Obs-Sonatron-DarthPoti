@@ -4,11 +4,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Ejecutar en macOS con Xcode Command Line Tools.
-# Uso: OBS_SRC=/ruta/obs-studio QT_DIR=/ruta/qt6-obs-deps [VERSION=1.0.0-beta.1] scripts/build-macos.sh
+# Uso: OBS_SRC=/ruta/obs-studio QT_DIR=/ruta/qt6-obs-deps [VERSION=1.0.0] scripts/build-macos.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 : "${OBS_SRC:?Indica OBS_SRC (codigo de OBS Studio)}"
-VERSION=${VERSION:-1.0.0-beta.1}
+VERSION=${VERSION:-1.0.0}
 OUT="$ROOT/build/macos"
 NAME="Sonatron-$VERSION-macos"
 BUNDLE="$OUT/$NAME/sonatron.plugin"
@@ -34,7 +34,7 @@ else
 fi
 for f in "$ROOT"/src/*.c "$ROOT"/src/mac/*.c; do
   clang $ARCH -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-unused-function -Wno-missing-braces \
-    -DSONATRON_VERSION="\"$VERSION\"" \
+    -DSONATRON_VERSION="\"$VERSION\"" -DSN_UPDATER_POSIX \
     -I"$OUT/shim" -I"$OBS_SRC/libobs" -I"$OBS_SRC/UI/obs-frontend-api" \
     -c "$f" -o "$OUT/obj/$(basename "${f%.c}").o"
 done
@@ -75,7 +75,7 @@ echo "Sonatron instalado. Abre OBS y añade la fuente «Sonatron · Música sona
 SH
 chmod +x "$OUT/$NAME/instalar.command"
 cat > "$OUT/$NAME/LEEME-PRIMERO.txt" <<'TXT'
-Sonatron by DarthPoti - instalacion en Mac (1.0.0-beta.1, prueba)
+Sonatron by DarthPoti - instalacion en Mac
 
 1. Cierra OBS.
 2. Haz doble clic en instalar.command.

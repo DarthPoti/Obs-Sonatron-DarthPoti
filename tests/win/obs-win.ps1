@@ -12,7 +12,7 @@ $obsDir = (Resolve-Path $Obs).Path
 # instalacion normal (no portable): OBS 33 solo mira ProgramData asi
 $cfg = "$env:APPDATA\obs-studio"
 New-Item -ItemType Directory -Force "$cfg\basic\scenes", "$cfg\basic\profiles\Sono", "$cfg\plugin_config\sonatron" | Out-Null
-'{"guia_version":"1.0.0-beta.1"}' | Set-Content -Encoding utf8 "$cfg\plugin_config\sonatron\estado.json"
+'{"guia_version":"1.0.0"}' | Set-Content -Encoding utf8 "$cfg\plugin_config\sonatron\estado.json"
 $ini = "[General]`r`nFirstRun=true`r`nLastVersion=553648129`r`nLanguage=es-ES`r`nEnableAutoUpdates=false`r`n[Basic]`r`nProfile=Sono`r`nProfileDir=Sono`r`nSceneCollection=Sono`r`nSceneCollectionFile=Sono`r`n"
 $ini | Set-Content -Encoding ascii "$cfg\global.ini"
 $ini | Set-Content -Encoding ascii "$cfg\user.ini"

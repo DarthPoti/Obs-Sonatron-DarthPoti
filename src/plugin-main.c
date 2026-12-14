@@ -25,6 +25,7 @@
 #include "nucleo.h"
 #include "lector.h"
 #include "plugin.h"
+#include "updater.h"
 #include "http.h"
 #include "qtbridge.h"
 #ifdef _WIN32
@@ -516,6 +517,7 @@ static void menu_iniciar(void)
 	sn_menu_add(obs_module_text("Menu.Anadir"), obs_module_text("Menu.AnadirPlano"), -1, menu_anadir, NULL);
 	sn_menu_add(obs_module_text("Menu.Disenos"), obs_module_text("Menu.DisenosPlano"), -1, menu_disenos, NULL);
 	sn_guia_iniciar();
+	sn_updater_init();
 }
 
 /* ------------------------------------------------------------------ */
@@ -606,6 +608,7 @@ void obs_module_unload(void)
 	if (iniciado) {
 		obs_frontend_remove_event_callback(al_evento, NULL);
 		sn_guia_terminar();
+		sn_updater_shutdown();
 		sn_menu_terminar();
 		if (obs_frontend_streaming_active())
 			guardar_historial();

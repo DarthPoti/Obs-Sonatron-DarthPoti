@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 DarthPoti
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ;
-; makensis -DVERSION=1.0.0-beta.1 -DPKG=<carpeta del paquete> -DOUTFILE=<exe> sonatron.nsi
+; makensis -DVERSION=1.0.0 -DPKG=<carpeta del paquete> -DOUTFILE=<exe> sonatron.nsi
 ; sonatron.dll y sonatron-smtc.dll juntas; la parte Qt (sonatron-ui.dll) dentro de data\.
 
 !define CP_ID     "sonatron"

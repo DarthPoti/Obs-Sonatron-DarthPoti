@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 : "${OBS_FRONTEND:=$OBS_LIBOBS/../UI/obs-frontend-api}"
 CC=${CC:-x86_64-w64-mingw32-gcc}
 DLLTOOL=${DLLTOOL:-x86_64-w64-mingw32-dlltool}
-VERSION=${VERSION:-1.0.0-beta.1}
+VERSION=${VERSION:-1.0.0}
 OUT="$ROOT/build/windows"
 OBJ="$OUT/obj"
 rm -rf "$OUT"; mkdir -p "$OBJ" "$OUT/shim"
@@ -78,7 +78,7 @@ else
 fi
 cat > "$PKG/LEEME-PRIMERO.txt" <<TXT
 Sonatron by DarthPoti $VERSION - Windows 10/11, OBS 33 o posterior
-(prueba sin publicar; hecho con ayuda de IA)
+(hecho con ayuda de IA)
 
 1. Cierra OBS.
 2. Haz doble clic en $EXE y sigue los pasos.

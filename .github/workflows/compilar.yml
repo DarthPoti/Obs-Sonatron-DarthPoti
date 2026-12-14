@@ -1,9 +1,10 @@
-# Sonatron by DarthPoti - compilacion y pruebas (sin publicar)
+# Sonatron by DarthPoti - compilacion, pruebas y publicacion (solo con etiqueta v*)
 name: Compilar y probar
 
 on:
   push:
     branches: ['claude/**', main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -229,7 +230,11 @@ jobs:
             Write-Host "$x carga con la obs.dll de OBS $env:OBS_WIN"
           }
           New-Item -ItemType Directory -Force final | Out-Null
-          Copy-Item (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName final\
+          $z = (Get-ChildItem mingw\build\windows\*.zip | Select-Object -First 1).FullName
+          Copy-Item $z final\
+          # el instalador suelto tambien va en la release (lo usa el actualizador)
+          Expand-Archive $z -DestinationPath suelto -Force
+          Copy-Item (Get-ChildItem suelto -Recurse -Filter *-instalador.exe | Select-Object -First 1).FullName final\
       - name: OBS 33 de verdad con la tarjeta instalada (captura de pantalla)
         shell: pwsh
         timeout-minutes: 6
@@ -248,7 +253,7 @@ jobs:
         with:
           name: windows
           path: |
-            final/*.zip
+            final/
             salida-windows/
 
   macos:
@@ -264,16 +269,16 @@ jobs:
         run: OBS_SRC=deps/obs-studio QT_DIR=deps/qt6 scripts/build-macos.sh
       - name: Comprobar el paquete
         run: |
-          B=build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin/Contents
+          B=build/macos/Sonatron-1.0.0-macos/sonatron.plugin/Contents
           lipo -info $B/MacOS/sonatron
           lipo -info $B/Resources/sonatron-mr.dylib
-          codesign -v build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin
+          codesign -v build/macos/Sonatron-1.0.0-macos/sonatron.plugin
           sw_vers
       - name: Now Playing con reproductor de prueba (ayudante dentro de /usr/bin/perl)
         continue-on-error: true
         run: |
           mkdir -p salida-macos
-          B=build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin/Contents/Resources
+          B=build/macos/Sonatron-1.0.0-macos/sonatron.plugin/Contents/Resources
           clang -O2 -fobjc-arc -framework Foundation -framework AppKit -framework AVFoundation -framework MediaPlayer \
             tests/mac/reproductor_mac.m -o reproductor_mac
           python3 - <<'PY'
@@ -294,7 +299,7 @@ jobs:
       - name: OBS 33 de verdad con la tarjeta (captura de pantalla)
         continue-on-error: true
         timeout-minutes: 8
-        run: tests/mac/obs-mac.sh build/macos/Sonatron-1.0.0-beta.1-macos/sonatron.plugin salida-macos/obs
+        run: tests/mac/obs-mac.sh build/macos/Sonatron-1.0.0-macos/sonatron.plugin salida-macos/obs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -302,3 +307,37 @@ jobs:
           path: |
             build/macos/*.zip
             salida-macos/
+
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: La etiqueta coincide con src/version.h
+        run: |
+          V=$(sed -n 's/^#define SONATRON_VERSION "\(.*\)"/\1/p' src/version.h)
+          [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "etiqueta $GITHUB_REF_NAME y version $V no coinciden"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Archivos de la release
+        run: |
+          mkdir dist
+          cp art/windows/final/* dist/
+          cp art/macos/build/macos/*.zip dist/ 2>/dev/null || find art/macos -name 'Sonatron-*-macos.zip' -exec cp {} dist/ \;
+          find art/linux -name 'Sonatron-*-linux-*.tar.gz' -exec cp {} dist/ \;
+          ls -la dist
+          [ "$(ls dist | wc -l)" -eq 4 ] || { echo "faltan archivos"; exit 1; }
+      - name: Huellas SHA-256 (las comprueba el actualizador)
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Descripcion (cabecera + novedades de esta version)
+        run: scripts/notas-release.sh "${GITHUB_REF_NAME#v}" > notas.md && cat notas.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Sonatron ${{ github.ref_name }}
+          body_path: notas.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*
